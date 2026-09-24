@@ -12,18 +12,6 @@ export function rejectOffer(offerId) {
   return request.post('/jixu/offer/reject', { offerId })
 }
 
-export function queryOnboardingByOfferId(offerId) {
-  return request.post('/jixu/offer/onboarding/queryByOfferId', { offerId })
-}
-
-export function saveOnboardingDraft(offerId, formData) {
-  return request.post('/jixu/offer/onboarding/saveDraft', { offerId, formData })
-}
-
-export function submitOnboarding(offerId) {
-  return request.post('/jixu/offer/onboarding/submit', { offerId })
-}
-
 export function getUploadSignature(dir) {
   return request.get('/core/file/oss/miniProgramPolicy', {
     dir,

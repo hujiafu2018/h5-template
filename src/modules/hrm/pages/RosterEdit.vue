@@ -1,13 +1,13 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import { getUploadSignature, queryOfferByToken } from '../api/offer'
 import {
-  getUploadSignature,
-  queryOfferByToken,
-  queryOnboardingByOfferId,
+  queryOnboardingById,
+  queryOnboardingByToken,
   saveOnboardingDraft,
   submitOnboarding,
-} from '../api/offer'
+} from '../api/onboarding'
 
 const route = useRoute()
 
@@ -284,15 +284,17 @@ const token = computed(() => {
   return typeof queryToken === 'string' ? queryToken.trim() : ''
 })
 
-const routeOfferId = computed(() => {
-  const value = route.query.offerId
+const isDirectOnboarding = computed(() => route.query.entry === 'onboarding')
+
+const routeOnboardingId = computed(() => {
+  const value = route.query.onboardingId
   if (typeof value !== 'string' || !value.trim()) {
     return ''
   }
   return value.trim()
 })
 
-const currentOfferId = computed(() => form.offerId || offer.value?.id || routeOfferId.value)
+const currentOnboardingId = computed(() => form.id || routeOnboardingId.value)
 
 const completion = computed(() => {
   const done = completionFields.filter(([key]) => hasValue(form[key])).length
@@ -306,18 +308,30 @@ async function initialize() {
   errorMessage.value = ''
 
   try {
-    if (token.value) {
-      offer.value = await queryOfferByToken(token.value)
-      applyOffer(offer.value)
-    } else if (routeOfferId.value) {
-      form.offerId = routeOfferId.value
+    let onboarding = null
+
+    if (isDirectOnboarding.value) {
+      if (!token.value) {
+        throw new Error('邀请链接缺少 token')
+      }
+      onboarding = await queryOnboardingByToken(token.value)
+    } else if (routeOnboardingId.value) {
+      onboarding = await queryOnboardingById(getOnboardingId())
+      if (token.value) {
+        try {
+          offer.value = await queryOfferByToken(token.value)
+        } catch {
+          // Offer 展示信息失败不阻断填表
+        }
+      }
     } else {
-      throw new Error('链接缺少 token 或 offerId')
+      throw new Error('链接缺少 onboardingId，或缺少 entry=onboarding 的邀请 token')
     }
 
-    const onboarding = await queryOnboardingByOfferId(getOfferId())
     if (onboarding) {
       applyOnboarding(onboarding)
+    }
+    if (offer.value) {
       applyOffer(offer.value)
     }
   } catch (error) {
@@ -332,7 +346,7 @@ function applyOffer(data) {
     return
   }
 
-  form.offerId = data.id || data.offerId || form.offerId || routeOfferId.value
+  form.offerId = data.id || data.offerId || form.offerId
   form.name = pickBestText(data.name, data.candidateName, data.employeeName, form.name)
   form.employeePhone = pickBestText(data.employeePhone, data.candidatePhone, data.phone, form.employeePhone)
   form.email = pickBestText(data.email, data.candidateEmail, form.email)
@@ -349,12 +363,16 @@ function applyOnboarding(data) {
     if (data[key] === undefined) return
     form[key] = data[key] === null ? '' : normalizeFieldValue(key, data[key])
   })
+  // 入职单主键：接口可能返回 id 或 onboardingId
+  if (!hasValue(form.id) && hasValue(data.onboardingId)) {
+    form.id = data.onboardingId
+  }
 }
 
-function getOfferId() {
-  const value = Number(currentOfferId.value)
+function getOnboardingId() {
+  const value = Number(currentOnboardingId.value)
   if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new Error('缺少有效的 offerId，请重新打开 Offer 链接')
+    throw new Error('缺少有效的入职单，请重新打开邀请链接')
   }
   return value
 }
@@ -388,8 +406,8 @@ function buildPayload() {
   return payload
 }
 
-async function persistDraft(offerId, payload) {
-  const data = await saveOnboardingDraft(offerId, payload)
+async function persistDraft(onboardingId, payload) {
+  const data = await saveOnboardingDraft(onboardingId, payload)
   if (data) applyOnboarding(data)
   savedAt.value = formatTime(new Date())
 }
@@ -398,7 +416,7 @@ async function handleSaveDraft() {
   if (actionLoading.value || isUploading.value || readonly.value) return
   actionLoading.value = 'save'
   try {
-    await persistDraft(getOfferId(), buildPayload())
+    await persistDraft(getOnboardingId(), buildPayload())
     window.alert('草稿已保存')
   } catch (error) {
     window.alert(error.message || '保存草稿失败')
@@ -412,12 +430,12 @@ async function handleSubmit() {
   actionLoading.value = 'submit'
   let draftSaved = false
   try {
-    const offerId = getOfferId()
-    // submit 只接收 offerId，必须先保存当前表单，保存失败时不提交。
-    await persistDraft(offerId, buildPayload())
+    const onboardingId = getOnboardingId()
+    // submit 只接收 onboardingId，必须先保存当前表单，保存失败时不提交。
+    await persistDraft(onboardingId, buildPayload())
     draftSaved = true
     if (readonly.value) return
-    const data = await submitOnboarding(offerId)
+    const data = await submitOnboarding(onboardingId)
     if (data) applyOnboarding(data)
     if (!hasValue(data?.status)) form.status = 30
     window.alert(`入职资料当前状态：${statusLabel.value}`)
@@ -614,7 +632,7 @@ function isImageUrl(value) {
       <section class="form-section">
         <h2>入职审核进度</h2>
         <div class="readonly-grid">
-          <div class="readonly-item">
+          <div v-if="offer" class="readonly-item">
             <span>Offer 状态</span>
             <strong>{{ offerStatusLabel }}</strong>
           </div>
