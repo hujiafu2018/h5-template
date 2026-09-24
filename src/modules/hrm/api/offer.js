@@ -30,3 +30,7 @@ export function getUploadSignature(dir) {
     loading: 'no',
   })
 }
+
+export function createEmployeeRoster(formData) {
+  return request.post('/jixu/employeeRoster/create', formData)
+}
