@@ -8,8 +8,8 @@ WORKDIR /app
 COPY . /app
 
 
-# 从前面构建阶段（build-stage）将生成的dist目录复制到当前镜像的 /usr/share/nginx/html 目录
-COPY ./dist /usr/share/nginx/html
+# 将构建产物放到 pluto 子目录，对应 /pluto/ 访问路径
+COPY ./dist /usr/share/nginx/html/pluto
 
 
 # 设置时区相关配置，保持原有的设置不变
