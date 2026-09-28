@@ -33,4 +33,13 @@ npm run build
 
 ## 当前页面
 
-- `/hrm/roster/edit`：花名册信息编辑页
+- `/pluto/#/hrm/roster/edit`：花名册信息编辑页
+- `/pluto/#/hrm/offer`：Offer 页面
+
+## 访问与部署
+
+- 项目基础路径为 `/pluto/`，本地开发访问 `http://localhost:5173/pluto/`。
+- 生产环境访问 `https://xxxx.com/pluto/`，Hash 路由位于 `#` 后。
+- 执行 `npm run build` 后，将 `dist` 内的文件部署到站点根目录的 `pluto` 子目录；Dockerfile 已使用 `/usr/share/nginx/html/pluto`。
+- Web 服务器需将 `/pluto` 重定向到 `/pluto/`（Nginx 默认静态目录服务会自动处理），并提供该目录下的静态文件。
+- API 请求继续使用 `/api` 前缀，由服务端配置对应代理。
