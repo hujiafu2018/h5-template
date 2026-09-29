@@ -233,6 +233,23 @@ const nationOptions = [
 
 const householdTypeOptions = ['本地城镇', '本地农村', '外地城镇', '外地农村']
 
+// 暂按页面选项顺序编号，后端字典确定后需保持一致。
+const politicalStatusOptions = [
+  { label: '群众', value: 1 },
+  { label: '中共党员', value: 2 },
+  { label: '中共预备党员', value: 3 },
+  { label: '共青团员', value: 4 },
+  { label: '民革党员', value: 5 },
+  { label: '民盟盟员', value: 6 },
+  { label: '民建会员', value: 7 },
+  { label: '民进会员', value: 8 },
+  { label: '农工党党员', value: 9 },
+  { label: '致公党党员', value: 10 },
+  { label: '九三学社社员', value: 11 },
+  { label: '台盟盟员', value: 12 },
+  { label: '无党派人士', value: 13 },
+]
+
 const educationLevelOptions = [
   { label: '初中及以下', value: 10 },
   { label: '高中/中专', value: 20 },
@@ -457,7 +474,9 @@ function formatDisplay(key, value) {
     maritalStatus: { 1: '未婚', 2: '已婚', 3: '离异', 4: '丧偶' },
     isSecondChild: { 0: '否', 1: '是' },
     hasChildren: { 0: '否', 1: '是' },
+    fertilityStatus: { 0: '未生育', 1: '有生育' },
     educationLevel: Object.fromEntries(educationLevelOptions.map(({ value, label }) => [value, label])),
+    politicalStatusId: Object.fromEntries(politicalStatusOptions.map(({ value, label }) => [value, label])),
   }
   if (options[key]) return options[key][value] || '未知'
   if (dateFields.has(key)) {
@@ -594,7 +613,6 @@ function isImageUrl(value) {
 
     <form v-else class="roster-form" @submit.prevent="handleSubmit">
       <section class="form-section">
-        <h2>入职审核进度</h2>
         <div class="readonly-grid">
           <div class="readonly-item">
             <span>入职状态</span>
@@ -704,15 +722,6 @@ function isImageUrl(value) {
               <option :value="2">已婚</option>
               <option :value="3">离异</option>
               <option :value="4">丧偶</option>
-            </select>
-          </label>
-          <label>
-            <span>是否二孩</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('isSecondChild', form.isSecondChild) }}</strong>
-            <select v-else v-model.number="form.isSecondChild">
-              <option value="">请选择</option>
-              <option :value="0">否</option>
-              <option :value="1">是</option>
             </select>
           </label>
         </section>
@@ -828,12 +837,21 @@ function isImageUrl(value) {
           <label>
             <span>政治面貌</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('politicalStatusId', form.politicalStatusId) }}</strong>
-            <input v-else :value="form.politicalStatusId" type="text" disabled placeholder="待人事补充" />
+            <select v-else v-model.number="form.politicalStatusId">
+              <option value="">请选择</option>
+              <option v-for="option in politicalStatusOptions" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
           </label>
           <label>
             <span>生育状况</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('fertilityStatus', form.fertilityStatus) }}</strong>
-            <input v-else :value="form.fertilityStatus" type="text" disabled placeholder="待人事补充" />
+            <select v-else v-model.number="form.fertilityStatus">
+              <option value="">请选择</option>
+              <option :value="0">未生育</option>
+              <option :value="1">有生育</option>
+            </select>
           </label>
           <label>
             <span>是否有子女</span>
@@ -844,15 +862,19 @@ function isImageUrl(value) {
               <option :value="1">是</option>
             </select>
           </label>
+          <label v-if="Number(form.hasChildren) === 1">
+            <span>是否二孩</span>
+            <strong v-if="readonly" class="static-value">{{ formatDisplay('isSecondChild', form.isSecondChild) }}</strong>
+            <select v-else v-model.number="form.isSecondChild">
+              <option value="">请选择</option>
+              <option :value="0">否</option>
+              <option :value="1">是</option>
+            </select>
+          </label>
         </section>
 
         <section class="form-section">
           <h2>学历与职业背景</h2>
-          <label>
-            <span>教育类型</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('educationType', form.educationType) }}</strong>
-            <input v-else :value="form.educationType" type="text" disabled placeholder="待人事补充" />
-          </label>
           <label>
             <span>上一家公司</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('previousEmployer', form.previousEmployer) }}</strong>
@@ -867,113 +889,6 @@ function isImageUrl(value) {
             <span>次要行业背景</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('secondaryIndustryBackground', form.secondaryIndustryBackground) }}</strong>
             <input v-else v-model.trim="form.secondaryIndustryBackground" type="text" />
-          </label>
-        </section>
-
-        <section class="form-section">
-          <h2>任职信息</h2>
-          <label>
-            <span>工号</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('workCode', form.workCode) }}</strong>
-            <input v-else v-model.trim="form.workCode" type="text" />
-          </label>
-          <label>
-            <span>员工类型</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('employeeType', form.employeeType) }}</strong>
-            <input v-else :value="form.employeeType" type="text" disabled placeholder="待人事补充" />
-          </label>
-          <label>
-            <span>职等</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('jobGrade', form.jobGrade) }}</strong>
-            <input v-else v-model.trim="form.jobGrade" type="text" />
-          </label>
-          <label>
-            <span>职级</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('jobLevel', form.jobLevel) }}</strong>
-            <input v-else v-model.trim="form.jobLevel" type="text" />
-          </label>
-          <label>
-            <span>岗位序列</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('positionSeries', form.positionSeries) }}</strong>
-            <input v-else v-model.trim="form.positionSeries" type="text" />
-          </label>
-          <label>
-            <span>办公地点</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('officeLocation', form.officeLocation) }}</strong>
-            <input v-else v-model.trim="form.officeLocation" type="text" />
-          </label>
-          <label>
-            <span>预计入职日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('expectedHireDate', form.expectedHireDate) }}</strong>
-            <input v-else v-model="form.expectedHireDate" type="date" />
-          </label>
-          <label>
-            <span>招聘渠道</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('recruitmentChannel', form.recruitmentChannel) }}</strong>
-            <input v-else v-model.trim="form.recruitmentChannel" type="text" />
-          </label>
-          <label>
-            <span>社保缴纳地</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('socialSecurityLocation', form.socialSecurityLocation) }}</strong>
-            <input v-else v-model.trim="form.socialSecurityLocation" type="text" />
-          </label>
-        </section>
-
-        <section class="form-section">
-          <h2>试用与转正</h2>
-          <label>
-            <span>试用期（月）</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('probationMonths', form.probationMonths) }}</strong>
-            <input v-else v-model.number="form.probationMonths" type="number" min="0" step="1" />
-          </label>
-          <label>
-            <span>试用期结束日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('probationEndDate', form.probationEndDate) }}</strong>
-            <input v-else v-model="form.probationEndDate" type="date" />
-          </label>
-          <label>
-            <span>计划转正日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('plannedRegularizationDate', form.plannedRegularizationDate) }}</strong>
-            <input v-else v-model="form.plannedRegularizationDate" type="date" />
-          </label>
-          <label>
-            <span>实际转正日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('actualRegularizationDate', form.actualRegularizationDate) }}</strong>
-            <input v-else v-model="form.actualRegularizationDate" type="date" />
-          </label>
-        </section>
-
-        <section class="form-section">
-          <h2>合同信息</h2>
-          <label>
-            <span>合同类型</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('contractType', form.contractType) }}</strong>
-            <input v-else :value="form.contractType" type="text" disabled placeholder="待人事补充" />
-          </label>
-          <label>
-            <span>合同期限</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('contractTerm', form.contractTerm) }}</strong>
-            <input v-else v-model.trim="form.contractTerm" type="text" />
-          </label>
-          <label>
-            <span>上一份合同开始日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('previousContractStartDate', form.previousContractStartDate) }}</strong>
-            <input v-else v-model="form.previousContractStartDate" type="date" />
-          </label>
-          <label>
-            <span>上一份合同结束日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('previousContractEndDate', form.previousContractEndDate) }}</strong>
-            <input v-else v-model="form.previousContractEndDate" type="date" />
-          </label>
-          <label>
-            <span>当前合同开始日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('currentContractStartDate', form.currentContractStartDate) }}</strong>
-            <input v-else v-model="form.currentContractStartDate" type="date" />
-          </label>
-          <label>
-            <span>当前合同结束日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('currentContractEndDate', form.currentContractEndDate) }}</strong>
-            <input v-else v-model="form.currentContractEndDate" type="date" />
           </label>
         </section>
 
