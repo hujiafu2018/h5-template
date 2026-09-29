@@ -1,7 +1,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { getUploadSignature, queryOfferByToken } from '../api/offer'
+import { getUploadSignature } from '../api/offer'
 import {
   queryOnboardingById,
   queryOnboardingByToken,
@@ -15,7 +15,6 @@ const loading = ref(false)
 const actionLoading = ref('')
 const errorMessage = ref('')
 const savedAt = ref('')
-const offer = ref(null)
 const uploadDir = 'hrm/onboarding'
 
 const form = reactive({
@@ -163,12 +162,7 @@ const workflowFields = [
   ['submitTime', '提交时间'], ['approveTime', '审核通过时间'],
   ['rosteredTime', '开册时间'], ['cancelTime', '取消时间'],
 ]
-const offerStatusLabels = {
-  0: '待接受', 1: '已接受', 2: '已拒绝', 3: '已过期', 4: '已撤回',
-}
-const offerStatus = computed(() => hasValue(offer.value?.status) ? Number(offer.value.status) : null)
-const offerStatusLabel = computed(() => offerStatusLabels[offerStatus.value] || '未知状态')
-// 编辑权限取入职资料状态，Offer 状态仅用于展示。
+// 编辑权限取入职资料状态；本页不关心 Offer。
 const readonly = computed(() => (
   loading.value || Boolean(errorMessage.value)
   || (hasValue(form.status) && ![10, 20, 40].includes(Number(form.status)))
@@ -284,8 +278,6 @@ const token = computed(() => {
   return typeof queryToken === 'string' ? queryToken.trim() : ''
 })
 
-const isDirectOnboarding = computed(() => route.query.entry === 'onboarding')
-
 const routeOnboardingId = computed(() => {
   const value = route.query.onboardingId
   if (typeof value !== 'string' || !value.trim()) {
@@ -310,51 +302,23 @@ async function initialize() {
   try {
     let onboarding = null
 
-    if (isDirectOnboarding.value) {
-      if (!token.value) {
-        throw new Error('邀请链接缺少 token')
-      }
+    // 直建邀请：#/hrm/roster/edit?token=xxx → /onboarding/queryByToken
+    // Offer 同意后：#/hrm/roster/edit?onboardingId=xxx → /onboarding/queryById
+    if (token.value) {
       onboarding = await queryOnboardingByToken(token.value)
     } else if (routeOnboardingId.value) {
       onboarding = await queryOnboardingById(getOnboardingId())
-      if (token.value) {
-        try {
-          offer.value = await queryOfferByToken(token.value)
-        } catch {
-          // Offer 展示信息失败不阻断填表
-        }
-      }
     } else {
-      throw new Error('链接缺少 onboardingId，或缺少 entry=onboarding 的邀请 token')
+      throw new Error('链接缺少 token 或 onboardingId')
     }
 
     if (onboarding) {
       applyOnboarding(onboarding)
     }
-    if (offer.value) {
-      applyOffer(offer.value)
-    }
   } catch (error) {
     errorMessage.value = error.message || '入职资料加载失败'
   } finally {
     loading.value = false
-  }
-}
-
-function applyOffer(data) {
-  if (!data) {
-    return
-  }
-
-  form.offerId = data.id || data.offerId || form.offerId
-  form.name = pickBestText(data.name, data.candidateName, data.employeeName, form.name)
-  form.employeePhone = pickBestText(data.employeePhone, data.candidatePhone, data.phone, form.employeePhone)
-  form.email = pickBestText(data.email, data.candidateEmail, form.email)
-  form.positionId = normalizeNumber(data.positionId || form.positionId)
-  form.positionName = pickBestText(data.positionName, data.position, form.positionName)
-  form.expectedHireDate = normalizeDate(form.expectedHireDate || data.expectedOnboardDate || data.expectedHireDate)
-  for (const key of ['companyId', 'contractCompanyId', 'departmentId', 'supervisorEmployeeId']) {
-    if (!hasValue(form[key]) && hasValue(data[key])) form[key] = normalizeNumber(data[key])
   }
 }
 
@@ -366,6 +330,14 @@ function applyOnboarding(data) {
   // 入职单主键：接口可能返回 id 或 onboardingId
   if (!hasValue(form.id) && hasValue(data.onboardingId)) {
     form.id = data.onboardingId
+  }
+  // 兼容后端用 candidate* 字段返回候选人信息
+  form.name = pickBestText(form.name, data.name, data.candidateName, data.employeeName)
+  form.employeePhone = pickBestText(form.employeePhone, data.employeePhone, data.candidatePhone, data.phone)
+  form.email = pickBestText(form.email, data.email, data.candidateEmail)
+  form.positionName = pickBestText(form.positionName, data.positionName, data.position)
+  if (!hasValue(form.expectedHireDate)) {
+    form.expectedHireDate = normalizeDate(data.expectedOnboardDate || data.expectedHireDate)
   }
 }
 
@@ -459,14 +431,6 @@ function normalizeFieldValue(key, value) {
     return normalizeDate(value)
   }
   return value
-}
-
-function normalizeNumber(value) {
-  if (value === '' || value === null || value === undefined) {
-    return ''
-  }
-  const numberValue = Number(value)
-  return !Number.isFinite(numberValue) ? '' : numberValue
 }
 
 function normalizeDate(value) {
@@ -632,10 +596,6 @@ function isImageUrl(value) {
       <section class="form-section">
         <h2>入职审核进度</h2>
         <div class="readonly-grid">
-          <div v-if="offer" class="readonly-item">
-            <span>Offer 状态</span>
-            <strong>{{ offerStatusLabel }}</strong>
-          </div>
           <div class="readonly-item">
             <span>入职状态</span>
             <strong>{{ statusLabel }}</strong>
