@@ -20,8 +20,6 @@ const token = computed(() => {
   return ''
 })
 
-const isDirectOnboarding = computed(() => route.query.entry === 'onboarding')
-
 const statusMap = {
   0: '待接受',
   1: '已接受',
@@ -42,18 +40,6 @@ async function initialize() {
     return
   }
 
-  // 无 Offer 直建：跳过确认页，直接进入填表
-  if (isDirectOnboarding.value) {
-    router.replace({
-      path: '/hrm/roster/edit',
-      query: {
-        token: token.value,
-        entry: 'onboarding',
-      },
-    })
-    return
-  }
-
   loading.value = true
   errorMessage.value = ''
 
@@ -71,11 +57,11 @@ function goToRoster(onboardingId) {
   if (!Number.isSafeInteger(id) || id <= 0) {
     throw new Error('未获取到入职单，请稍后重试')
   }
+  // 填表页与 Offer 页分离：只带 onboardingId，后续走 /onboarding/*
   router.push({
     path: '/hrm/roster/edit',
     query: {
       onboardingId: String(id),
-      token: token.value,
     },
   })
 }
