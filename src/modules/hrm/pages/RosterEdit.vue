@@ -273,7 +273,6 @@ const uploadFields = [
 const readonlyFields = [
   ['name', '姓名'],
   ['employeePhone', '手机号'],
-  ['email', '邮箱'],
   ['positionName', '岗位'],
 ]
 
@@ -834,6 +833,11 @@ function isImageUrl(value) {
 
         <section class="form-section">
           <h2>补充个人信息</h2>
+          <label>
+            <span>邮箱</span>
+            <strong v-if="readonly" class="static-value">{{ formatDisplay('email', form.email) }}</strong>
+            <input v-else v-model.trim="form.email" type="email" autocomplete="email" placeholder="请输入邮箱" />
+          </label>
           <label>
             <span>政治面貌</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('politicalStatusId', form.politicalStatusId) }}</strong>
