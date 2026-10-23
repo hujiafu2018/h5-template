@@ -26,7 +26,7 @@ FROM registry.cn-hangzhou.aliyuncs.com/tj_public/tanjiu-nginx:vstore
 
 
 # 拷贝构建产物
-COPY --from=builder /app/dist/ /usr/share/nginx/html
+COPY --from=builder /app/dist/ /usr/share/nginx/html/pluto
 
 
 
