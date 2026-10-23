@@ -300,7 +300,9 @@ const completion = computed(() => {
   return Math.round((done / completionFields.length) * 100)
 })
 
-initialize()
+if (isMobile.value) {
+  initialize()
+}
 
 async function initialize() {
   if (!isMobile.value) {
@@ -610,7 +612,7 @@ function isImageUrl(value) {
 
 <template>
   <main class="page-shell" :class="{ 'is-readonly': readonly }">
-    <header class="page-header">
+    <header v-if="isMobile" class="page-header">
       <div>
         <p class="eyebrow">入职填表</p>
         <h1>花名册信息</h1>
@@ -628,7 +630,7 @@ function isImageUrl(value) {
       {{ errorMessage }}
     </section>
 
-    <form v-else class="roster-form" @submit.prevent="handleSubmit">
+    <form v-else-if="isMobile" class="roster-form" @submit.prevent="handleSubmit">
       <section class="form-section">
         <h2>入职审核进度</h2>
         <div class="readonly-grid">
