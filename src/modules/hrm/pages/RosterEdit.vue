@@ -11,6 +11,10 @@ import {
 
 const route = useRoute()
 
+if (typeof document !== 'undefined') {
+  document.title = '入职信息登记表'
+}
+
 const loading = ref(false)
 const actionLoading = ref('')
 const errorMessage = ref('')
