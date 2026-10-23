@@ -610,7 +610,7 @@ function isImageUrl(value) {
 
 <template>
   <main class="page-shell" :class="{ 'is-readonly': readonly }">
-    <header v-if="isMobile" class="page-header">
+    <header class="page-header">
       <div>
         <p class="eyebrow">入职填表</p>
         <h1>花名册信息</h1>
@@ -628,7 +628,7 @@ function isImageUrl(value) {
       {{ errorMessage }}
     </section>
 
-    <form v-else-if="isMobile" class="roster-form" @submit.prevent="handleSubmit">
+    <form v-else class="roster-form" @submit.prevent="handleSubmit">
       <section class="form-section">
         <h2>入职审核进度</h2>
         <div class="readonly-grid">
@@ -1095,6 +1095,7 @@ $action-bar-height: 144px;
 .page-shell {
   width: 100%;
   max-width: 750px;
+  box-sizing: border-box;
   min-height: 100vh;
   min-height: 100dvh;
   margin: 0 auto;
