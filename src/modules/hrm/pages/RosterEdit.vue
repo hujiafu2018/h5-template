@@ -14,6 +14,7 @@ const route = useRoute()
 const loading = ref(false)
 const actionLoading = ref('')
 const errorMessage = ref('')
+const isMobile = ref(isMobileDevice())
 const savedAt = ref('')
 const offer = ref(null)
 const uploadDir = 'hrm/onboarding'
@@ -302,6 +303,10 @@ const completion = computed(() => {
 initialize()
 
 async function initialize() {
+  if (!isMobile.value) {
+    return
+  }
+
   loading.value = true
   errorMessage.value = ''
 
@@ -325,6 +330,16 @@ async function initialize() {
   } finally {
     loading.value = false
   }
+}
+
+function isMobileDevice() {
+  if (typeof navigator === 'undefined') {
+    return false
+  }
+
+  return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
+    navigator.userAgent,
+  )
 }
 
 function applyOffer(data) {
@@ -595,7 +610,7 @@ function isImageUrl(value) {
 
 <template>
   <main class="page-shell" :class="{ 'is-readonly': readonly }">
-    <header class="page-header">
+    <header v-if="isMobile" class="page-header">
       <div>
         <p class="eyebrow">入职填表</p>
         <h1>花名册信息</h1>
@@ -605,12 +620,15 @@ function isImageUrl(value) {
       </div>
     </header>
 
-    <section v-if="loading" class="state-panel">正在加载入职资料...</section>
+    <section v-if="!isMobile" class="state-panel error-state">
+      请在手机端打开此页面
+    </section>
+    <section v-else-if="loading" class="state-panel">正在加载入职资料...</section>
     <section v-else-if="errorMessage" class="state-panel error-state">
       {{ errorMessage }}
     </section>
 
-    <form v-else class="roster-form" @submit.prevent="handleSubmit">
+    <form v-else-if="isMobile" class="roster-form" @submit.prevent="handleSubmit">
       <section class="form-section">
         <h2>入职审核进度</h2>
         <div class="readonly-grid">
