@@ -17,4 +17,14 @@ export const hrmRoutes = [
       module: 'hrm',
     },
   },
+  // 兼容误配/手改路径；正式邀请链接仍是 /#/hrm/roster/edit?token=
+  {
+    path: '/hrm/onboarding/edit',
+    name: 'HrmOnboardingEdit',
+    component: () => import('./pages/RosterEdit.vue'),
+    meta: {
+      title: '入职信息登记',
+      module: 'hrm',
+    },
+  },
 ]
