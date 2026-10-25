@@ -3,10 +3,9 @@ import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   getUploadSignature,
-  queryOfferByToken,
-  queryOnboardingByOfferId,
-  saveOnboardingDraft,
-  submitOnboarding,
+  queryOnboardingByToken,
+  saveOnboardingDraftById,
+  submitOnboardingById,
 } from '../api/offer'
 
 const route = useRoute()
@@ -20,7 +19,6 @@ const actionLoading = ref('')
 const errorMessage = ref('')
 const isMobile = ref(isMobileDevice())
 const savedAt = ref('')
-const offer = ref(null)
 const uploadDir = 'hrm/onboarding'
 
 const form = reactive({
@@ -160,20 +158,31 @@ const systemFields = new Set([
   'id', 'offerId', 'status', 'approveTime', 'cancelReason', 'cancelTime',
   'rejectReason', 'rosteredTime', 'submitTime',
 ])
+// HR 建单/审核维护字段 + 后台派生字段：候选人草稿不回写
+const hrLockedFields = new Set([
+  'companyId', 'departmentId', 'positionId', 'positionName', 'supervisorEmployeeId',
+  'employeeType', 'jobGrade', 'jobLevel', 'positionSeries',
+  'probationMonths', 'probationEndDate', 'plannedRegularizationDate', 'actualRegularizationDate',
+  'workCode', 'expectedHireDate', 'recruitmentChannel', 'officeLocation',
+  'age', 'workExperienceYears',
+  // 合同由人事维护，候选人填表不展示、不回写
+  'contractType', 'contractTerm', 'contractCompanyId',
+  'currentContractStartDate', 'currentContractEndDate',
+  'previousContractStartDate', 'previousContractEndDate',
+  // 与「是否有子女」重复，填表只保留 hasChildren
+  'fertilityStatus',
+  // 教育类型候选人不必填
+  'educationType',
+])
 const statusLabels = {
   10: '待填表', 20: '填表中', 30: '已提交', 40: '驳回',
-  50: '通过', 60: '已开册', 70: '取消', 80: '过期',
+  50: '通过', 60: '已入职', 70: '取消', 80: '过期',
 }
 const workflowFields = [
   ['submitTime', '提交时间'], ['approveTime', '审核通过时间'],
-  ['rosteredTime', '开册时间'], ['cancelTime', '取消时间'],
+  ['rosteredTime', '确认入职时间'], ['cancelTime', '取消时间'],
 ]
-const offerStatusLabels = {
-  0: '待接受', 1: '已接受', 2: '已拒绝', 3: '已过期', 4: '已撤回',
-}
-const offerStatus = computed(() => hasValue(offer.value?.status) ? Number(offer.value.status) : null)
-const offerStatusLabel = computed(() => offerStatusLabels[offerStatus.value] || '未知状态')
-// 编辑权限取入职资料状态，Offer 状态仅用于展示。
+// 编辑权限取入职资料状态。
 const readonly = computed(() => (
   loading.value || Boolean(errorMessage.value)
   || (hasValue(form.status) && ![10, 20, 40].includes(Number(form.status)))
@@ -253,6 +262,33 @@ const educationLevelOptions = [
   { label: '博士', value: 60 },
 ]
 
+const politicalStatusOptions = [
+  { label: '党员', value: 1 },
+  { label: '预备党员', value: 2 },
+  { label: '民主党派', value: 3 },
+  { label: '团员', value: 4 },
+  { label: '群众', value: 5 },
+  { label: '其他', value: 6 },
+]
+
+/** 枚举型数字字段：≤0 / -1 为未填哨兵，展示与下拉都按空处理（hasChildren / isSecondChild 的 0=否除外） */
+const enumEmptyIfNonPositive = new Set([
+  'politicalStatusId', 'fertilityStatus', 'educationType', 'educationLevel',
+  'gender', 'maritalStatus', 'employeeType', 'contractType', 'probationMonths',
+])
+
+const emergencyRelationOptions = [
+  '父母', '配偶', '子女', '兄弟姐妹', '朋友', '同事', '其他',
+]
+
+const bankNameOptions = [
+  '中国工商银行', '中国农业银行', '中国银行', '中国建设银行', '交通银行',
+  '招商银行', '浦发银行', '中信银行', '中国光大银行', '华夏银行',
+  '中国民生银行', '广发银行', '兴业银行', '平安银行', '浙商银行',
+  '渤海银行', '恒丰银行', '北京银行', '上海银行', '江苏银行',
+  '南京银行', '宁波银行', '杭州银行', '成都银行', '重庆银行',
+]
+
 const uploadFields = [
   ['employeePhoto', '员工照片', 'image/*'],
   ['idCardFrontImage', '身份证正面', 'image/*'],
@@ -261,13 +297,12 @@ const uploadFields = [
   ['educationCertificate', '学历证书', '*/*'],
   ['degreeCertificate', '学位证书', '*/*'],
   ['physicalExamReport', '体检报告', '*/*'],
-  ['taxCertificate', '个税证明', '*/*'],
+  ['taxCertificate', '前公司离职证明', '*/*'],
 ]
 
 const readonlyFields = [
   ['name', '姓名'],
   ['employeePhone', '手机号'],
-  ['email', '邮箱'],
   ['positionName', '岗位'],
 ]
 
@@ -289,16 +324,6 @@ const token = computed(() => {
   return typeof queryToken === 'string' ? queryToken.trim() : ''
 })
 
-const routeOfferId = computed(() => {
-  const value = route.query.offerId
-  if (typeof value !== 'string' || !value.trim()) {
-    return ''
-  }
-  return value.trim()
-})
-
-const currentOfferId = computed(() => form.offerId || offer.value?.id || routeOfferId.value)
-
 const completion = computed(() => {
   const done = completionFields.filter(([key]) => hasValue(form[key])).length
   return Math.round((done / completionFields.length) * 100)
@@ -317,20 +342,14 @@ async function initialize() {
   errorMessage.value = ''
 
   try {
-    if (token.value) {
-      offer.value = await queryOfferByToken(token.value)
-      applyOffer(offer.value)
-    } else if (routeOfferId.value) {
-      form.offerId = routeOfferId.value
-    } else {
-      throw new Error('链接缺少 token 或 offerId')
+    if (!token.value) {
+      throw new Error('链接缺少 token，请重新打开入职邀请链接')
     }
-
-    const onboarding = await queryOnboardingByOfferId(getOfferId())
-    if (onboarding) {
-      applyOnboarding(onboarding)
-      applyOffer(offer.value)
+    const onboarding = await queryOnboardingByToken(token.value)
+    if (!onboarding?.id) {
+      throw new Error('入职单不存在或邀请已失效')
     }
+    applyOnboarding(onboarding)
   } catch (error) {
     errorMessage.value = error.message || '入职资料加载失败'
   } finally {
@@ -348,34 +367,19 @@ function isMobileDevice() {
   )
 }
 
-function applyOffer(data) {
-  if (!data) {
-    return
-  }
-
-  form.offerId = data.id || data.offerId || form.offerId || routeOfferId.value
-  form.name = pickBestText(data.name, data.candidateName, data.employeeName, form.name)
-  form.employeePhone = pickBestText(data.employeePhone, data.candidatePhone, data.phone, form.employeePhone)
-  form.email = pickBestText(data.email, data.candidateEmail, form.email)
-  form.positionId = normalizeNumber(data.positionId || form.positionId)
-  form.positionName = pickBestText(data.positionName, data.position, form.positionName)
-  form.expectedHireDate = normalizeDate(form.expectedHireDate || data.expectedOnboardDate || data.expectedHireDate)
-  for (const key of ['companyId', 'contractCompanyId', 'departmentId', 'supervisorEmployeeId']) {
-    if (!hasValue(form[key]) && hasValue(data[key])) form[key] = normalizeNumber(data[key])
-  }
-}
-
 function applyOnboarding(data) {
   Object.keys(form).forEach((key) => {
     if (data[key] === undefined) return
     form[key] = data[key] === null ? '' : normalizeFieldValue(key, data[key])
   })
+  // 空邮箱偶发存成「-」，不当成有效值
+  if (form.email === '-' || form.email === '—') form.email = ''
 }
 
-function getOfferId() {
-  const value = Number(currentOfferId.value)
+function getOnboardingId() {
+  const value = Number(form.id)
   if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new Error('缺少有效的 offerId，请重新打开 Offer 链接')
+    throw new Error('缺少有效的入职单，请重新打开邀请链接')
   }
   return value
 }
@@ -383,7 +387,7 @@ function getOfferId() {
 function buildPayload() {
   const payload = {}
   for (const [key, value] of Object.entries(form)) {
-    if (systemFields.has(key)) continue
+    if (systemFields.has(key) || hrLockedFields.has(key)) continue
     // 显式保存清空操作；数字和日期的空值不能发送空字符串。
     if (!hasValue(value)) {
       payload[key] = numberFields.has(key) || dateFields.has(key) ? null : ''
@@ -409,8 +413,8 @@ function buildPayload() {
   return payload
 }
 
-async function persistDraft(offerId, payload) {
-  const data = await saveOnboardingDraft(offerId, payload)
+async function persistDraft(onboardingId, payload) {
+  const data = await saveOnboardingDraftById(onboardingId, payload)
   if (data) applyOnboarding(data)
   savedAt.value = formatTime(new Date())
 }
@@ -419,7 +423,7 @@ async function handleSaveDraft() {
   if (actionLoading.value || isUploading.value || readonly.value) return
   actionLoading.value = 'save'
   try {
-    await persistDraft(getOfferId(), buildPayload())
+    await persistDraft(getOnboardingId(), buildPayload())
     window.alert('草稿已保存')
   } catch (error) {
     window.alert(error.message || '保存草稿失败')
@@ -433,12 +437,12 @@ async function handleSubmit() {
   actionLoading.value = 'submit'
   let draftSaved = false
   try {
-    const offerId = getOfferId()
-    // submit 只接收 offerId，必须先保存当前表单，保存失败时不提交。
-    await persistDraft(offerId, buildPayload())
+    const onboardingId = getOnboardingId()
+    // submit 只接收 onboardingId，必须先保存当前表单，保存失败时不提交。
+    await persistDraft(onboardingId, buildPayload())
     draftSaved = true
     if (readonly.value) return
-    const data = await submitOnboarding(offerId)
+    const data = await submitOnboardingById(onboardingId)
     if (data) applyOnboarding(data)
     if (!hasValue(data?.status)) form.status = 30
     window.alert(`入职资料当前状态：${statusLabel.value}`)
@@ -456,7 +460,10 @@ function hasValue(value) {
 
 function normalizeFieldValue(key, value) {
   if (numberFields.has(key)) {
-    return value
+    const number = Number(value)
+    if (!Number.isFinite(number)) return ''
+    if (enumEmptyIfNonPositive.has(key) && number <= 0) return ''
+    return number
   }
   if (dateFields.has(key) && !systemFields.has(key)) {
     return normalizeDate(value)
@@ -483,27 +490,63 @@ function normalizeDate(value) {
   return normalized
 }
 
-function pickBestText(...values) {
-  return String(values.find(hasValue) ?? '').trim()
-}
-
 function formatDisplay(key, value) {
   if (!hasValue(value)) {
+    return '-'
+  }
+  const code = Number(value)
+  const emptyIfNonPositive = ['employeeType', 'politicalStatusId', 'probationMonths', 'gender', 'maritalStatus', 'fertilityStatus', 'educationType', 'educationLevel', 'contractType']
+  if (emptyIfNonPositive.includes(key) && Number.isFinite(code) && code <= 0) {
     return '-'
   }
   const options = {
     gender: { 1: '男', 2: '女' },
     maritalStatus: { 1: '未婚', 2: '已婚', 3: '离异', 4: '丧偶' },
+    fertilityStatus: { 1: '未育', 2: '已育' },
     isSecondChild: { 0: '否', 1: '是' },
     hasChildren: { 0: '否', 1: '是' },
+    employeeType: { 1: '正式', 2: '实习', 3: '外包', 4: '劳务派遣' },
+    politicalStatusId: {
+      1: '党员', 2: '预备党员', 3: '民主党派', 4: '团员', 5: '群众', 6: '其他',
+    },
+    educationType: { 1: '全日制', 2: '非全日制', 3: '自考', 4: '成教', 5: '网络教育' },
     educationLevel: Object.fromEntries(educationLevelOptions.map(({ value, label }) => [value, label])),
   }
-  if (options[key]) return options[key][value] || '未知'
+  if (options[key]) {
+    if (!Number.isFinite(code)) return '-'
+    return options[key][code] ?? '-'
+  }
+  // 职等 / 岗位序列 / 招聘渠道 / 紧急联系人关系：中文选项值
+  if (['jobGrade', 'positionSeries', 'recruitmentChannel', 'emergencyContactRelation'].includes(key)) {
+    return String(value).trim() || '-'
+  }
   if (dateFields.has(key)) {
-    return String(value).replace('T', ' ').slice(0, 19)
+    // *Date 只展示年月日；*Time 保留时分秒
+    const raw = String(value).replace('T', ' ')
+    const text = /Date$/.test(key) ? raw.slice(0, 10) : raw.slice(0, 19)
+    return text.startsWith('0001-') || text.startsWith('1900-') ? '-' : text
   }
   return String(value)
 }
+
+function hasDisplayable(key, value) {
+  return formatDisplay(key, value) !== '-'
+}
+
+const hrInfoFields = [
+  ['workCode', '工号'],
+  ['employeeType', '员工类型'],
+  ['jobGrade', '职等'],
+  ['positionSeries', '岗位序列'],
+  ['officeLocation', '办公地点'],
+  ['expectedHireDate', '预计入职日期'],
+  ['recruitmentChannel', '招聘渠道'],
+  ['probationMonths', '试用期（月）'],
+]
+
+const visibleHrInfoFields = computed(() =>
+  hrInfoFields.filter(([key]) => hasDisplayable(key, form[key])),
+)
 
 function formatTime(value) {
   return new Intl.DateTimeFormat('zh-CN', {
@@ -527,17 +570,6 @@ function applyIdCardInfo(value) {
 
   form.birthday = birthday
   form.gender = Number(idCardNumber.slice(16, 17)) % 2 === 1 ? 1 : 2
-  form.age = calculateAge(birthdayDate)
-}
-
-function calculateAge(birthdayDate) {
-  const today = new Date()
-  let age = today.getFullYear() - birthdayDate.getFullYear()
-  const monthDiff = today.getMonth() - birthdayDate.getMonth()
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthdayDate.getDate())) {
-    age -= 1
-  }
-  return age >= 0 ? age : ''
 }
 
 function randomString(length = 32) {
@@ -639,10 +671,6 @@ function isImageUrl(value) {
         <h2>入职审核进度</h2>
         <div class="readonly-grid">
           <div class="readonly-item">
-            <span>Offer 状态</span>
-            <strong>{{ offerStatusLabel }}</strong>
-          </div>
-          <div class="readonly-item">
             <span>入职状态</span>
             <strong>{{ statusLabel }}</strong>
           </div>
@@ -672,6 +700,17 @@ function isImageUrl(value) {
               <strong>{{ formatDisplay(key, form[key]) }}</strong>
             </div>
           </div>
+          <label>
+            <span>邮箱</span>
+            <strong v-if="readonly" class="static-value">{{ formatDisplay('email', form.email) }}</strong>
+            <input
+              v-else
+              v-model.trim="form.email"
+              type="email"
+              inputmode="email"
+              placeholder="请输入个人邮箱"
+            />
+          </label>
         </section>
 
         <section class="form-section">
@@ -690,11 +729,6 @@ function isImageUrl(value) {
             <span>出生日期</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('birthday', form.birthday) }}</strong>
             <input v-else v-model="form.birthday" type="date" />
-          </label>
-          <label>
-            <span>年龄</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('age', form.age) }}</strong>
-            <input v-else v-model.number="form.age" type="number" min="0" inputmode="numeric" placeholder="请输入年龄" />
           </label>
           <label>
             <span>性别</span>
@@ -716,7 +750,13 @@ function isImageUrl(value) {
           <label>
             <span>籍贯</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('nativePlace', form.nativePlace) }}</strong>
-            <input v-else v-model.trim="form.nativePlace" type="text" placeholder="请输入籍贯" />
+            <input
+              v-else
+              v-model.trim="form.nativePlace"
+              type="text"
+              placeholder="请填写 XX省XX县/区（例：四川省成都市）"
+            />
+            <small v-if="!readonly" class="field-tip">填写说明：请填写 XX 省 XX 县 / 县级市 / 区（例：四川省成都市）</small>
           </label>
           <label>
             <span>户籍类型</span>
@@ -753,7 +793,7 @@ function isImageUrl(value) {
             </select>
           </label>
           <label>
-            <span>是否二孩</span>
+            <span>是否二次入职</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('isSecondChild', form.isSecondChild) }}</strong>
             <select v-else v-model.number="form.isSecondChild">
               <option value="">请选择</option>
@@ -795,11 +835,6 @@ function isImageUrl(value) {
             <strong v-if="readonly" class="static-value">{{ formatDisplay('firstJobDate', form.firstJobDate) }}</strong>
             <input v-else v-model="form.firstJobDate" type="date" />
           </label>
-          <label>
-            <span>工作年限</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('workExperienceYears', form.workExperienceYears) }}</strong>
-            <input v-else v-model.number="form.workExperienceYears" type="number" min="0" step="0.1" inputmode="decimal" placeholder="请输入工作年限" />
-          </label>
         </section>
 
         <section class="form-section">
@@ -817,7 +852,10 @@ function isImageUrl(value) {
           <label>
             <span>关系</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('emergencyContactRelation', form.emergencyContactRelation) }}</strong>
-            <input v-else v-model.trim="form.emergencyContactRelation" type="text" placeholder="请输入关系" />
+            <select v-else v-model="form.emergencyContactRelation">
+              <option value="">请选择</option>
+              <option v-for="item in emergencyRelationOptions" :key="item" :value="item">{{ item }}</option>
+            </select>
           </label>
         </section>
 
@@ -826,7 +864,13 @@ function isImageUrl(value) {
           <label>
             <span>开户行</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('bankName', form.bankName) }}</strong>
-            <input v-else v-model.trim="form.bankName" type="text" placeholder="请输入开户行" />
+            <input
+              v-else
+              v-model.trim="form.bankName"
+              type="text"
+              list="bank-name-options"
+              placeholder="请选择或搜索开户行"
+            />
           </label>
           <label>
             <span>开户城市</span>
@@ -846,11 +890,17 @@ function isImageUrl(value) {
         </section>
 
         <section class="form-section">
-          <h2>备用银行卡</h2>
+          <h2>银行卡二</h2>
           <label>
             <span>开户行</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('bank2Name', form.bank2Name) }}</strong>
-            <input v-else v-model.trim="form.bank2Name" type="text" placeholder="请输入开户行" />
+            <input
+              v-else
+              v-model.trim="form.bank2Name"
+              type="text"
+              list="bank-name-options"
+              placeholder="请选择或搜索开户行"
+            />
           </label>
           <label>
             <span>开户城市</span>
@@ -868,18 +918,19 @@ function isImageUrl(value) {
             <input v-else v-model.trim="form.bank2AccountNumber" type="text" inputmode="numeric" placeholder="请输入银行卡号" />
           </label>
         </section>
+        <datalist id="bank-name-options">
+          <option v-for="name in bankNameOptions" :key="name" :value="name" />
+        </datalist>
 
         <section class="form-section">
           <h2>补充个人信息</h2>
           <label>
             <span>政治面貌</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('politicalStatusId', form.politicalStatusId) }}</strong>
-            <input v-else :value="form.politicalStatusId" type="text" disabled placeholder="待人事补充" />
-          </label>
-          <label>
-            <span>生育状况</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('fertilityStatus', form.fertilityStatus) }}</strong>
-            <input v-else :value="form.fertilityStatus" type="text" disabled placeholder="待人事补充" />
+            <select v-else v-model.number="form.politicalStatusId">
+              <option value="">请选择</option>
+              <option v-for="item in politicalStatusOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+            </select>
           </label>
           <label>
             <span>是否有子女</span>
@@ -893,12 +944,7 @@ function isImageUrl(value) {
         </section>
 
         <section class="form-section">
-          <h2>学历与职业背景</h2>
-          <label>
-            <span>教育类型</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('educationType', form.educationType) }}</strong>
-            <input v-else :value="form.educationType" type="text" disabled placeholder="待人事补充" />
-          </label>
+          <h2>职业背景</h2>
           <label>
             <span>上一家公司</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('previousEmployer', form.previousEmployer) }}</strong>
@@ -917,110 +963,22 @@ function isImageUrl(value) {
         </section>
 
         <section class="form-section">
-          <h2>任职信息</h2>
-          <label>
-            <span>工号</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('workCode', form.workCode) }}</strong>
-            <input v-else v-model.trim="form.workCode" type="text" />
-          </label>
-          <label>
-            <span>员工类型</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('employeeType', form.employeeType) }}</strong>
-            <input v-else :value="form.employeeType" type="text" disabled placeholder="待人事补充" />
-          </label>
-          <label>
-            <span>职等</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('jobGrade', form.jobGrade) }}</strong>
-            <input v-else v-model.trim="form.jobGrade" type="text" />
-          </label>
-          <label>
-            <span>职级</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('jobLevel', form.jobLevel) }}</strong>
-            <input v-else v-model.trim="form.jobLevel" type="text" />
-          </label>
-          <label>
-            <span>岗位序列</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('positionSeries', form.positionSeries) }}</strong>
-            <input v-else v-model.trim="form.positionSeries" type="text" />
-          </label>
-          <label>
-            <span>办公地点</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('officeLocation', form.officeLocation) }}</strong>
-            <input v-else v-model.trim="form.officeLocation" type="text" />
-          </label>
-          <label>
-            <span>预计入职日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('expectedHireDate', form.expectedHireDate) }}</strong>
-            <input v-else v-model="form.expectedHireDate" type="date" />
-          </label>
-          <label>
-            <span>招聘渠道</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('recruitmentChannel', form.recruitmentChannel) }}</strong>
-            <input v-else v-model.trim="form.recruitmentChannel" type="text" />
-          </label>
+          <h2>入职信息</h2>
           <label>
             <span>社保缴纳地</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('socialSecurityLocation', form.socialSecurityLocation) }}</strong>
-            <input v-else v-model.trim="form.socialSecurityLocation" type="text" />
+            <input v-else v-model.trim="form.socialSecurityLocation" type="text" placeholder="请输入社保缴纳地" />
           </label>
         </section>
 
-        <section class="form-section">
-          <h2>试用与转正</h2>
-          <label>
-            <span>试用期（月）</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('probationMonths', form.probationMonths) }}</strong>
-            <input v-else v-model.number="form.probationMonths" type="number" min="0" step="1" />
-          </label>
-          <label>
-            <span>试用期结束日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('probationEndDate', form.probationEndDate) }}</strong>
-            <input v-else v-model="form.probationEndDate" type="date" />
-          </label>
-          <label>
-            <span>计划转正日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('plannedRegularizationDate', form.plannedRegularizationDate) }}</strong>
-            <input v-else v-model="form.plannedRegularizationDate" type="date" />
-          </label>
-          <label>
-            <span>实际转正日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('actualRegularizationDate', form.actualRegularizationDate) }}</strong>
-            <input v-else v-model="form.actualRegularizationDate" type="date" />
-          </label>
-        </section>
-
-        <section class="form-section">
-          <h2>合同信息</h2>
-          <label>
-            <span>合同类型</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('contractType', form.contractType) }}</strong>
-            <input v-else :value="form.contractType" type="text" disabled placeholder="待人事补充" />
-          </label>
-          <label>
-            <span>合同期限</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('contractTerm', form.contractTerm) }}</strong>
-            <input v-else v-model.trim="form.contractTerm" type="text" />
-          </label>
-          <label>
-            <span>上一份合同开始日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('previousContractStartDate', form.previousContractStartDate) }}</strong>
-            <input v-else v-model="form.previousContractStartDate" type="date" />
-          </label>
-          <label>
-            <span>上一份合同结束日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('previousContractEndDate', form.previousContractEndDate) }}</strong>
-            <input v-else v-model="form.previousContractEndDate" type="date" />
-          </label>
-          <label>
-            <span>当前合同开始日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('currentContractStartDate', form.currentContractStartDate) }}</strong>
-            <input v-else v-model="form.currentContractStartDate" type="date" />
-          </label>
-          <label>
-            <span>当前合同结束日期</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('currentContractEndDate', form.currentContractEndDate) }}</strong>
-            <input v-else v-model="form.currentContractEndDate" type="date" />
-          </label>
+        <section v-if="visibleHrInfoFields.length" class="form-section">
+          <h2>任职信息（人事维护，仅查看）</h2>
+          <div class="readonly-grid">
+            <div v-for="[key, label] in visibleHrInfoFields" :key="key" class="readonly-item">
+              <span>{{ label }}</span>
+              <strong>{{ formatDisplay(key, form[key]) }}</strong>
+            </div>
+          </div>
         </section>
 
         <section class="form-section">
@@ -1121,6 +1079,14 @@ $action-bar-height: 144px;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.field-tip {
+  display: block;
+  margin-top: 8px;
+  color: $text-secondary;
+  font-size: 24px;
+  line-height: 1.4;
 }
 
 .page-header {
