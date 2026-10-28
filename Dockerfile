@@ -4,6 +4,7 @@
 FROM tanjiu-registry-vpc.cn-hangzhou.cr.aliyuncs.com/dev_tj/node:20 AS builder
 
 WORKDIR /app
+ENV UV_USE_IO_URING=0
 
 # 先复制依赖文件，提高缓存命中率
 COPY package*.json ./
