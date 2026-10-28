@@ -5,6 +5,7 @@ import { getUploadSignature } from '../api/offer'
 import {
   queryOnboardingById,
   queryOnboardingByToken,
+  queryAreaOptions,
   saveOnboardingDraft,
   submitOnboarding,
 } from '../api/onboarding'
@@ -21,6 +22,17 @@ const errorMessage = ref('')
 const isMobile = ref(isMobileDevice())
 const savedAt = ref('')
 const uploadDir = 'hrm/onboarding'
+const areaOptions = reactive({
+  provinces: [],
+  bankCities: [],
+  socialSecurityCities: [],
+})
+const areaSelections = reactive({
+  bankProvinceId: '',
+  bankCityId: '',
+  socialSecurityProvinceId: '',
+  socialSecurityCityId: '',
+})
 
 const form = reactive({
   actualRegularizationDate: '',
@@ -254,6 +266,16 @@ const nationOptions = [
 
 const householdTypeOptions = ['本地城镇', '本地农村', '外地城镇', '外地农村']
 
+const industryBackgroundOptions = [
+  '互联网大厂',
+  '其他互联网',
+  '白酒',
+  '其他酒水',
+  '零售快消',
+  '保险金融',
+  '其他',
+]
+
 const educationLevelOptions = [
   { label: '初中及以下', value: 10 },
   { label: '高中/中专', value: 20 },
@@ -353,6 +375,7 @@ async function initialize() {
   errorMessage.value = ''
 
   try {
+    areaOptions.provinces = await queryAreaOptions(1)
     let onboarding = null
 
     // 直建邀请：#/hrm/roster/edit?token=xxx → /onboarding/queryByToken
@@ -374,6 +397,29 @@ async function initialize() {
   } finally {
     loading.value = false
   }
+}
+
+async function handleAreaProvinceChange(type) {
+  const provinceId = type === 'bank'
+    ? areaSelections.bankProvinceId
+    : areaSelections.socialSecurityProvinceId
+  const citiesKey = type === 'bank' ? 'bankCities' : 'socialSecurityCities'
+  const cityIdKey = type === 'bank' ? 'bankCityId' : 'socialSecurityCityId'
+  const formKey = type === 'bank' ? 'bankAccountCity' : 'socialSecurityLocation'
+  areaSelections[cityIdKey] = ''
+  areaOptions[citiesKey] = provinceId ? await queryAreaOptions(provinceId) : []
+  const province = areaOptions.provinces.find((item) => String(item.id) === String(provinceId))
+  form[formKey] = province?.name || ''
+}
+
+function handleAreaCityChange(type) {
+  const provinceId = type === 'bank' ? areaSelections.bankProvinceId : areaSelections.socialSecurityProvinceId
+  const cityId = type === 'bank' ? areaSelections.bankCityId : areaSelections.socialSecurityCityId
+  const cities = type === 'bank' ? areaOptions.bankCities : areaOptions.socialSecurityCities
+  const formKey = type === 'bank' ? 'bankAccountCity' : 'socialSecurityLocation'
+  const province = areaOptions.provinces.find((item) => String(item.id) === String(provinceId))
+  const city = cities.find((item) => String(item.id) === String(cityId))
+  form[formKey] = [province?.name, city?.name].filter(Boolean).join('')
 }
 
 function isMobileDevice() {
@@ -416,6 +462,12 @@ function getOnboardingId() {
 }
 
 function buildPayload() {
+  const bankAccountNumber = String(form.bankAccountNumber || '').trim()
+  const bank2AccountNumber = String(form.bank2AccountNumber || '').trim()
+  if (hasValue(bankAccountNumber) && bankAccountNumber === bank2AccountNumber) {
+    throw new Error('银行卡信息和银行卡二的银行卡号不能完全一致，请检查后再保存')
+  }
+
   const payload = {}
   for (const [key, value] of Object.entries(form)) {
     if (systemFields.has(key) || hrLockedFields.has(key)) continue
@@ -910,7 +962,16 @@ function isImageUrl(value) {
           <label>
             <span>开户城市</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('bankAccountCity', form.bankAccountCity) }}</strong>
-            <input v-else v-model.trim="form.bankAccountCity" type="text" placeholder="请输入开户城市" />
+            <div v-else class="area-selects">
+              <select v-model="areaSelections.bankProvinceId" @change="handleAreaProvinceChange('bank')">
+                <option value="">请选择省</option>
+                <option v-for="item in areaOptions.provinces" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+              <select v-model="areaSelections.bankCityId" :disabled="!areaSelections.bankProvinceId" @change="handleAreaCityChange('bank')">
+                <option value="">请选择市</option>
+                <option v-for="item in areaOptions.bankCities" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+            </div>
           </label>
           <label>
             <span>支行名称</span>
@@ -988,12 +1049,18 @@ function isImageUrl(value) {
           <label>
             <span>主要行业背景</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('primaryIndustryBackground', form.primaryIndustryBackground) }}</strong>
-            <input v-else v-model.trim="form.primaryIndustryBackground" type="text" />
+            <select v-else v-model="form.primaryIndustryBackground">
+              <option value="">请选择</option>
+              <option v-for="item in industryBackgroundOptions" :key="item" :value="item">{{ item }}</option>
+            </select>
           </label>
           <label>
             <span>次要行业背景</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('secondaryIndustryBackground', form.secondaryIndustryBackground) }}</strong>
-            <input v-else v-model.trim="form.secondaryIndustryBackground" type="text" />
+            <select v-else v-model="form.secondaryIndustryBackground">
+              <option value="">请选择</option>
+              <option v-for="item in industryBackgroundOptions" :key="item" :value="item">{{ item }}</option>
+            </select>
           </label>
         </section>
 
@@ -1002,7 +1069,16 @@ function isImageUrl(value) {
           <label>
             <span>社保缴纳地</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('socialSecurityLocation', form.socialSecurityLocation) }}</strong>
-            <input v-else v-model.trim="form.socialSecurityLocation" type="text" placeholder="请输入社保缴纳地" />
+            <div v-else class="area-selects">
+              <select v-model="areaSelections.socialSecurityProvinceId" @change="handleAreaProvinceChange('socialSecurity')">
+                <option value="">请选择省</option>
+                <option v-for="item in areaOptions.provinces" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+              <select v-model="areaSelections.socialSecurityCityId" :disabled="!areaSelections.socialSecurityProvinceId" @change="handleAreaCityChange('socialSecurity')">
+                <option value="">请选择市</option>
+                <option v-for="item in areaOptions.socialSecurityCities" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+            </div>
           </label>
         </section>
 
@@ -1291,6 +1367,17 @@ textarea {
 input,
 select {
   padding: 0 24px;
+}
+
+.area-selects {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+select:disabled {
+  color: #9aa6b2;
+  background: #f5f7fa;
 }
 
 textarea {

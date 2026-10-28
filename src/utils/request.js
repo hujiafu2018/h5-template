@@ -70,6 +70,16 @@ async function parseResponse(response, config) {
     throw createRequestError('接口返回格式异常', payload)
   }
 
+  // 少量旧接口（如区域接口）使用 errCode/retdata 协议，按请求标记定向解包。
+  if (config.legacyResponse) {
+    const legacyCode = Number(payload.errCode ?? payload.err_code)
+    if (legacyCode === 0) {
+      return payload.retdata ?? payload.data
+    }
+
+    throw createRequestError(payload.errMsg || payload.err_msg || '请求失败', payload)
+  }
+
   const code = Number(payload.code)
 
   if (code === 0 && payload.success !== false) {
