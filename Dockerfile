@@ -10,8 +10,8 @@ ENV UV_USE_IO_URING=0
 COPY package*.json ./
 
 # 如果是 pnpm 或 yarn，请改成对应命令
-RUN npm install  --registry=https://mirrors.cloud.tencent.com/npm/ 
-
+# RUN npm install  --registry=https://mirrors.cloud.tencent.com/npm/ 
+RUN npm install   --registry=https://registry.npmmirror.com 
 # 复制源码
 COPY . .
 
