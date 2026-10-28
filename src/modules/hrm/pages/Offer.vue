@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { queryOnboardingByOfferId } from '../api/onboarding'
 import { acceptOffer, queryOfferByToken, rejectOffer } from '../api/offer'
 
 const route = useRoute()
@@ -27,7 +28,9 @@ const statusMap = {
   4: '已撤回',
 }
 
-const canDecide = computed(() => Number(offer.value?.status || 0) === 0)
+const offerStatus = computed(() => Number(offer.value?.status || 0))
+const canDecide = computed(() => offerStatus.value === 0)
+const canContinue = computed(() => offerStatus.value === 1)
 
 initialize()
 
@@ -49,6 +52,20 @@ async function initialize() {
   }
 }
 
+function goToRoster(onboardingId) {
+  const id = Number(onboardingId)
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new Error('未获取到入职单，请稍后重试')
+  }
+  // 填表页与 Offer 页分离：只带 onboardingId，后续走 /onboarding/*
+  router.push({
+    path: '/hrm/roster/edit',
+    query: {
+      onboardingId: String(id),
+    },
+  })
+}
+
 async function handleAccept() {
   if (!offer.value?.id) {
     return
@@ -58,16 +75,26 @@ async function handleAccept() {
 
   try {
     const result = await acceptOffer(offer.value.id)
-    const offerId = Number(result?.offerId || offer.value.id)
-    router.push({
-      path: '/hrm/roster/edit',
-      query: {
-        offerId: String(offerId),
-        token: token.value,
-      },
-    })
+    goToRoster(result?.onboardingId)
   } catch (error) {
     window.alert(error.message || '同意 Offer 失败')
+  } finally {
+    actionLoading.value = ''
+  }
+}
+
+async function handleContinue() {
+  if (!offer.value?.id) {
+    return
+  }
+
+  actionLoading.value = 'continue'
+
+  try {
+    const onboarding = await queryOnboardingByOfferId(offer.value.id)
+    goToRoster(onboarding?.id || onboarding?.onboardingId)
+  } catch (error) {
+    window.alert(error.message || '进入填表失败')
   } finally {
     actionLoading.value = ''
   }
@@ -168,22 +195,34 @@ function formatMoney(value) {
       </section>
 
       <footer class="action-bar">
-        <button
-          class="secondary-button"
-          type="button"
-          :disabled="!canDecide || Boolean(actionLoading)"
-          @click="handleReject"
-        >
-          {{ actionLoading === 'reject' ? '提交中...' : '拒绝' }}
-        </button>
-        <button
-          class="primary-button"
-          type="button"
-          :disabled="!canDecide || Boolean(actionLoading)"
-          @click="handleAccept"
-        >
-          {{ actionLoading === 'accept' ? '提交中...' : '同意并填写资料' }}
-        </button>
+        <template v-if="canContinue">
+          <button
+            class="primary-button continue-button"
+            type="button"
+            :disabled="Boolean(actionLoading)"
+            @click="handleContinue"
+          >
+            {{ actionLoading === 'continue' ? '进入中...' : '继续填写资料' }}
+          </button>
+        </template>
+        <template v-else>
+          <button
+            class="secondary-button"
+            type="button"
+            :disabled="!canDecide || Boolean(actionLoading)"
+            @click="handleReject"
+          >
+            {{ actionLoading === 'reject' ? '提交中...' : '拒绝' }}
+          </button>
+          <button
+            class="primary-button"
+            type="button"
+            :disabled="!canDecide || Boolean(actionLoading)"
+            @click="handleAccept"
+          >
+            {{ actionLoading === 'accept' ? '提交中...' : '同意并填写资料' }}
+          </button>
+        </template>
       </footer>
     </template>
   </main>
@@ -323,6 +362,10 @@ h1 {
   border-top: 1px solid $border-subtle;
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(20px);
+
+  &:has(.continue-button) {
+    grid-template-columns: 1fr;
+  }
 }
 
 .primary-button,

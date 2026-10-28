@@ -1,12 +1,14 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import { getUploadSignature } from '../api/offer'
 import {
-  getUploadSignature,
+  queryOnboardingById,
   queryOnboardingByToken,
-  saveOnboardingDraftById,
-  submitOnboardingById,
-} from '../api/offer'
+  queryAreaOptions,
+  saveOnboardingDraft,
+  submitOnboarding,
+} from '../api/onboarding'
 
 const route = useRoute()
 
@@ -20,6 +22,17 @@ const errorMessage = ref('')
 const isMobile = ref(isMobileDevice())
 const savedAt = ref('')
 const uploadDir = 'hrm/onboarding'
+const areaOptions = reactive({
+  provinces: [],
+  bankCities: [],
+  socialSecurityCities: [],
+})
+const areaSelections = reactive({
+  bankProvinceId: '',
+  bankCityId: '',
+  socialSecurityProvinceId: '',
+  socialSecurityCityId: '',
+})
 
 const form = reactive({
   actualRegularizationDate: '',
@@ -253,6 +266,16 @@ const nationOptions = [
 
 const householdTypeOptions = ['本地城镇', '本地农村', '外地城镇', '外地农村']
 
+const industryBackgroundOptions = [
+  '互联网大厂',
+  '其他互联网',
+  '白酒',
+  '其他酒水',
+  '零售快消',
+  '保险金融',
+  '其他',
+]
+
 const educationLevelOptions = [
   { label: '初中及以下', value: 10 },
   { label: '高中/中专', value: 20 },
@@ -324,6 +347,16 @@ const token = computed(() => {
   return typeof queryToken === 'string' ? queryToken.trim() : ''
 })
 
+const routeOnboardingId = computed(() => {
+  const value = route.query.onboardingId
+  if (typeof value !== 'string' || !value.trim()) {
+    return ''
+  }
+  return value.trim()
+})
+
+const currentOnboardingId = computed(() => form.id || routeOnboardingId.value)
+
 const completion = computed(() => {
   const done = completionFields.filter(([key]) => hasValue(form[key])).length
   return Math.round((done / completionFields.length) * 100)
@@ -342,11 +375,20 @@ async function initialize() {
   errorMessage.value = ''
 
   try {
-    if (!token.value) {
-      throw new Error('链接缺少 token，请重新打开入职邀请链接')
+    areaOptions.provinces = await queryAreaOptions(1)
+    let onboarding = null
+
+    // 直建邀请：#/hrm/roster/edit?token=xxx → /onboarding/queryByToken
+    // Offer 同意后：#/hrm/roster/edit?onboardingId=xxx → /onboarding/queryById
+    if (token.value) {
+      onboarding = await queryOnboardingByToken(token.value)
+    } else if (routeOnboardingId.value) {
+      onboarding = await queryOnboardingById(getOnboardingId())
+    } else {
+      throw new Error('链接缺少 token 或 onboardingId')
     }
-    const onboarding = await queryOnboardingByToken(token.value)
-    if (!onboarding?.id) {
+
+    if (!onboarding?.id && !onboarding?.onboardingId) {
       throw new Error('入职单不存在或邀请已失效')
     }
     applyOnboarding(onboarding)
@@ -355,6 +397,29 @@ async function initialize() {
   } finally {
     loading.value = false
   }
+}
+
+async function handleAreaProvinceChange(type) {
+  const provinceId = type === 'bank'
+    ? areaSelections.bankProvinceId
+    : areaSelections.socialSecurityProvinceId
+  const citiesKey = type === 'bank' ? 'bankCities' : 'socialSecurityCities'
+  const cityIdKey = type === 'bank' ? 'bankCityId' : 'socialSecurityCityId'
+  const formKey = type === 'bank' ? 'bankAccountCity' : 'socialSecurityLocation'
+  areaSelections[cityIdKey] = ''
+  areaOptions[citiesKey] = provinceId ? await queryAreaOptions(provinceId) : []
+  const province = areaOptions.provinces.find((item) => String(item.id) === String(provinceId))
+  form[formKey] = province?.name || ''
+}
+
+function handleAreaCityChange(type) {
+  const provinceId = type === 'bank' ? areaSelections.bankProvinceId : areaSelections.socialSecurityProvinceId
+  const cityId = type === 'bank' ? areaSelections.bankCityId : areaSelections.socialSecurityCityId
+  const cities = type === 'bank' ? areaOptions.bankCities : areaOptions.socialSecurityCities
+  const formKey = type === 'bank' ? 'bankAccountCity' : 'socialSecurityLocation'
+  const province = areaOptions.provinces.find((item) => String(item.id) === String(provinceId))
+  const city = cities.find((item) => String(item.id) === String(cityId))
+  form[formKey] = [province?.name, city?.name].filter(Boolean).join('')
 }
 
 function isMobileDevice() {
@@ -372,12 +437,24 @@ function applyOnboarding(data) {
     if (data[key] === undefined) return
     form[key] = data[key] === null ? '' : normalizeFieldValue(key, data[key])
   })
+  // 入职单主键：接口可能返回 id 或 onboardingId
+  if (!hasValue(form.id) && hasValue(data.onboardingId)) {
+    form.id = data.onboardingId
+  }
+  // 兼容后端用 candidate* 字段返回候选人信息
+  form.name = pickBestText(form.name, data.name, data.candidateName, data.employeeName)
+  form.employeePhone = pickBestText(form.employeePhone, data.employeePhone, data.candidatePhone, data.phone)
+  form.email = pickBestText(form.email, data.email, data.candidateEmail)
+  form.positionName = pickBestText(form.positionName, data.positionName, data.position)
+  if (!hasValue(form.expectedHireDate)) {
+    form.expectedHireDate = normalizeDate(data.expectedOnboardDate || data.expectedHireDate)
+  }
   // 空邮箱偶发存成「-」，不当成有效值
   if (form.email === '-' || form.email === '—') form.email = ''
 }
 
 function getOnboardingId() {
-  const value = Number(form.id)
+  const value = Number(currentOnboardingId.value)
   if (!Number.isSafeInteger(value) || value <= 0) {
     throw new Error('缺少有效的入职单，请重新打开邀请链接')
   }
@@ -385,6 +462,12 @@ function getOnboardingId() {
 }
 
 function buildPayload() {
+  const bankAccountNumber = String(form.bankAccountNumber || '').trim()
+  const bank2AccountNumber = String(form.bank2AccountNumber || '').trim()
+  if (hasValue(bankAccountNumber) && bankAccountNumber === bank2AccountNumber) {
+    throw new Error('银行卡信息和银行卡二的银行卡号不能完全一致，请检查后再保存')
+  }
+
   const payload = {}
   for (const [key, value] of Object.entries(form)) {
     if (systemFields.has(key) || hrLockedFields.has(key)) continue
@@ -414,7 +497,7 @@ function buildPayload() {
 }
 
 async function persistDraft(onboardingId, payload) {
-  const data = await saveOnboardingDraftById(onboardingId, payload)
+  const data = await saveOnboardingDraft(onboardingId, payload)
   if (data) applyOnboarding(data)
   savedAt.value = formatTime(new Date())
 }
@@ -442,7 +525,7 @@ async function handleSubmit() {
     await persistDraft(onboardingId, buildPayload())
     draftSaved = true
     if (readonly.value) return
-    const data = await submitOnboardingById(onboardingId)
+    const data = await submitOnboarding(onboardingId)
     if (data) applyOnboarding(data)
     if (!hasValue(data?.status)) form.status = 30
     window.alert(`入职资料当前状态：${statusLabel.value}`)
@@ -456,6 +539,10 @@ async function handleSubmit() {
 
 function hasValue(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
+}
+
+function pickBestText(...values) {
+  return String(values.find(hasValue) ?? '').trim()
 }
 
 function normalizeFieldValue(key, value) {
@@ -875,7 +962,16 @@ function isImageUrl(value) {
           <label>
             <span>开户城市</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('bankAccountCity', form.bankAccountCity) }}</strong>
-            <input v-else v-model.trim="form.bankAccountCity" type="text" placeholder="请输入开户城市" />
+            <div v-else class="area-selects">
+              <select v-model="areaSelections.bankProvinceId" @change="handleAreaProvinceChange('bank')">
+                <option value="">请选择省</option>
+                <option v-for="item in areaOptions.provinces" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+              <select v-model="areaSelections.bankCityId" :disabled="!areaSelections.bankProvinceId" @change="handleAreaCityChange('bank')">
+                <option value="">请选择市</option>
+                <option v-for="item in areaOptions.bankCities" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+            </div>
           </label>
           <label>
             <span>支行名称</span>
@@ -953,12 +1049,18 @@ function isImageUrl(value) {
           <label>
             <span>主要行业背景</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('primaryIndustryBackground', form.primaryIndustryBackground) }}</strong>
-            <input v-else v-model.trim="form.primaryIndustryBackground" type="text" />
+            <select v-else v-model="form.primaryIndustryBackground">
+              <option value="">请选择</option>
+              <option v-for="item in industryBackgroundOptions" :key="item" :value="item">{{ item }}</option>
+            </select>
           </label>
           <label>
             <span>次要行业背景</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('secondaryIndustryBackground', form.secondaryIndustryBackground) }}</strong>
-            <input v-else v-model.trim="form.secondaryIndustryBackground" type="text" />
+            <select v-else v-model="form.secondaryIndustryBackground">
+              <option value="">请选择</option>
+              <option v-for="item in industryBackgroundOptions" :key="item" :value="item">{{ item }}</option>
+            </select>
           </label>
         </section>
 
@@ -967,7 +1069,16 @@ function isImageUrl(value) {
           <label>
             <span>社保缴纳地</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('socialSecurityLocation', form.socialSecurityLocation) }}</strong>
-            <input v-else v-model.trim="form.socialSecurityLocation" type="text" placeholder="请输入社保缴纳地" />
+            <div v-else class="area-selects">
+              <select v-model="areaSelections.socialSecurityProvinceId" @change="handleAreaProvinceChange('socialSecurity')">
+                <option value="">请选择省</option>
+                <option v-for="item in areaOptions.provinces" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+              <select v-model="areaSelections.socialSecurityCityId" :disabled="!areaSelections.socialSecurityProvinceId" @change="handleAreaCityChange('socialSecurity')">
+                <option value="">请选择市</option>
+                <option v-for="item in areaOptions.socialSecurityCities" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+            </div>
           </label>
         </section>
 
@@ -1256,6 +1367,17 @@ textarea {
 input,
 select {
   padding: 0 24px;
+}
+
+.area-selects {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+select:disabled {
+  color: #9aa6b2;
+  background: #f5f7fa;
 }
 
 textarea {
