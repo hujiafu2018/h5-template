@@ -21,17 +21,23 @@ const actionLoading = ref('')
 const errorMessage = ref('')
 const isMobile = ref(isMobileDevice())
 const savedAt = ref('')
+const currentAddressDetail = ref('')
 const uploadDir = 'hrm/onboarding'
 const areaOptions = reactive({
   provinces: [],
   bankCities: [],
   socialSecurityCities: [],
+  currentAddressCities: [],
+  currentAddressDistricts: [],
 })
 const areaSelections = reactive({
   bankProvinceId: '',
   bankCityId: '',
   socialSecurityProvinceId: '',
   socialSecurityCityId: '',
+  currentAddressProvinceId: '',
+  currentAddressCityId: '',
+  currentAddressDistrictId: '',
 })
 
 const form = reactive({
@@ -400,6 +406,16 @@ async function initialize() {
 }
 
 async function handleAreaProvinceChange(type) {
+  if (type === 'currentAddress') {
+    areaSelections.currentAddressCityId = ''
+    areaSelections.currentAddressDistrictId = ''
+    areaOptions.currentAddressCities = areaSelections.currentAddressProvinceId
+      ? await queryAreaOptions(areaSelections.currentAddressProvinceId)
+      : []
+    areaOptions.currentAddressDistricts = []
+    updateCurrentAddress()
+    return
+  }
   const provinceId = type === 'bank'
     ? areaSelections.bankProvinceId
     : areaSelections.socialSecurityProvinceId
@@ -412,7 +428,15 @@ async function handleAreaProvinceChange(type) {
   form[formKey] = province?.name || ''
 }
 
-function handleAreaCityChange(type) {
+async function handleAreaCityChange(type) {
+  if (type === 'currentAddress') {
+    areaSelections.currentAddressDistrictId = ''
+    areaOptions.currentAddressDistricts = areaSelections.currentAddressCityId
+      ? await queryAreaOptions(areaSelections.currentAddressCityId)
+      : []
+    updateCurrentAddress()
+    return
+  }
   const provinceId = type === 'bank' ? areaSelections.bankProvinceId : areaSelections.socialSecurityProvinceId
   const cityId = type === 'bank' ? areaSelections.bankCityId : areaSelections.socialSecurityCityId
   const cities = type === 'bank' ? areaOptions.bankCities : areaOptions.socialSecurityCities
@@ -420,6 +444,14 @@ function handleAreaCityChange(type) {
   const province = areaOptions.provinces.find((item) => String(item.id) === String(provinceId))
   const city = cities.find((item) => String(item.id) === String(cityId))
   form[formKey] = [province?.name, city?.name].filter(Boolean).join('')
+}
+
+function updateCurrentAddress() {
+  const province = areaOptions.provinces.find((item) => String(item.id) === String(areaSelections.currentAddressProvinceId))
+  const city = areaOptions.currentAddressCities.find((item) => String(item.id) === String(areaSelections.currentAddressCityId))
+  const district = areaOptions.currentAddressDistricts.find((item) => String(item.id) === String(areaSelections.currentAddressDistrictId))
+  const prefix = [province?.name, city?.name, district?.name].filter(Boolean).join('')
+  form.currentAddress = [prefix, currentAddressDetail.value.trim()].filter(Boolean).join('')
 }
 
 function isMobileDevice() {
@@ -616,10 +648,6 @@ function formatDisplay(key, value) {
   return String(value)
 }
 
-function hasDisplayable(key, value) {
-  return formatDisplay(key, value) !== '-'
-}
-
 const hrInfoFields = [
   ['workCode', '工号'],
   ['employeeType', '员工类型'],
@@ -630,10 +658,6 @@ const hrInfoFields = [
   ['recruitmentChannel', '招聘渠道'],
   ['probationMonths', '试用期（月）'],
 ]
-
-const visibleHrInfoFields = computed(() =>
-  hrInfoFields.filter(([key]) => hasDisplayable(key, form[key])),
-)
 
 function formatTime(value) {
   return new Intl.DateTimeFormat('zh-CN', {
@@ -861,7 +885,21 @@ function isImageUrl(value) {
           <label class="full-row">
             <span>现居住地址</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('currentAddress', form.currentAddress) }}</strong>
-            <textarea v-else v-model.trim="form.currentAddress" rows="3" placeholder="请输入现居住地址"></textarea>
+            <div v-else class="area-selects address-area-selects">
+              <select v-model="areaSelections.currentAddressProvinceId" @change="handleAreaProvinceChange('currentAddress')">
+                <option value="">请选择省</option>
+                <option v-for="item in areaOptions.provinces" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+              <select v-model="areaSelections.currentAddressCityId" :disabled="!areaSelections.currentAddressProvinceId" @change="handleAreaCityChange('currentAddress')">
+                <option value="">请选择市</option>
+                <option v-for="item in areaOptions.currentAddressCities" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+              <select v-model="areaSelections.currentAddressDistrictId" :disabled="!areaSelections.currentAddressCityId" @change="updateCurrentAddress">
+                <option value="">请选择区/县</option>
+                <option v-for="item in areaOptions.currentAddressDistricts" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+            </div>
+            <textarea v-if="!readonly" v-model.trim="currentAddressDetail" rows="3" placeholder="请填写详细地址" @input="updateCurrentAddress"></textarea>
           </label>
           <label>
             <span>身份证有效期</span>
@@ -1082,10 +1120,10 @@ function isImageUrl(value) {
           </label>
         </section>
 
-        <section v-if="visibleHrInfoFields.length" class="form-section">
+        <section class="form-section">
           <h2>任职信息（人事维护，仅查看）</h2>
           <div class="readonly-grid">
-            <div v-for="[key, label] in visibleHrInfoFields" :key="key" class="readonly-item">
+            <div v-for="[key, label] in hrInfoFields" :key="key" class="readonly-item">
               <span>{{ label }}</span>
               <strong>{{ formatDisplay(key, form[key]) }}</strong>
             </div>
@@ -1373,6 +1411,10 @@ select {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+.address-area-selects {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 select:disabled {
