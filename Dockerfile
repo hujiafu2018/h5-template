@@ -22,7 +22,7 @@ RUN npm run build
 # ==========================
 # Stage 2: Nginx
 # ==========================
-FROM registry.cn-hangzhou.aliyuncs.com/tj_public/tanjiu-nginx:vstore
+FROM tanjiu-registry.cn-hangzhou.cr.aliyuncs.com/tj_public/tanjiu-nginx:new
 
 
 
@@ -31,4 +31,4 @@ COPY --from=builder /app/dist/ /usr/share/nginx/html/pluto
 
 
 
-RUN cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo "Asia/Shanghai" > /etc/timezone
+# RUN cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo "Asia/Shanghai" > /etc/timezone
