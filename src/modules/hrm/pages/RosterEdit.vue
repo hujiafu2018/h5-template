@@ -26,18 +26,26 @@ const uploadDir = 'hrm/onboarding'
 const areaOptions = reactive({
   provinces: [],
   bankCities: [],
+  bank2Cities: [],
   socialSecurityCities: [],
   currentAddressCities: [],
   currentAddressDistricts: [],
+  nativePlaceCities: [],
+  nativePlaceDistricts: [],
 })
 const areaSelections = reactive({
   bankProvinceId: '',
   bankCityId: '',
+  bank2ProvinceId: '',
+  bank2CityId: '',
   socialSecurityProvinceId: '',
   socialSecurityCityId: '',
   currentAddressProvinceId: '',
   currentAddressCityId: '',
   currentAddressDistrictId: '',
+  nativePlaceProvinceId: '',
+  nativePlaceCityId: '',
+  nativePlaceDistrictId: '',
 })
 
 const form = reactive({
@@ -328,6 +336,7 @@ const uploadFields = [
   ['physicalExamReport', '体检报告', '*/*'],
   ['taxCertificate', '前公司离职证明', '*/*'],
 ]
+const multiUploadFields = new Set(['bankAccountImage', 'physicalExamReport'])
 
 const readonlyFields = [
   ['name', '姓名'],
@@ -416,12 +425,28 @@ async function handleAreaProvinceChange(type) {
     updateCurrentAddress()
     return
   }
+  if (type === 'nativePlace') {
+    areaSelections.nativePlaceCityId = ''
+    areaSelections.nativePlaceDistrictId = ''
+    areaOptions.nativePlaceCities = areaSelections.nativePlaceProvinceId
+      ? await queryAreaOptions(areaSelections.nativePlaceProvinceId)
+      : []
+    areaOptions.nativePlaceDistricts = []
+    updateNativePlace()
+    return
+  }
   const provinceId = type === 'bank'
     ? areaSelections.bankProvinceId
-    : areaSelections.socialSecurityProvinceId
-  const citiesKey = type === 'bank' ? 'bankCities' : 'socialSecurityCities'
-  const cityIdKey = type === 'bank' ? 'bankCityId' : 'socialSecurityCityId'
-  const formKey = type === 'bank' ? 'bankAccountCity' : 'socialSecurityLocation'
+    : type === 'bank2' ? areaSelections.bank2ProvinceId : areaSelections.socialSecurityProvinceId
+  const citiesKey = type === 'bank'
+    ? 'bankCities'
+    : type === 'bank2' ? 'bank2Cities' : 'socialSecurityCities'
+  const cityIdKey = type === 'bank'
+    ? 'bankCityId'
+    : type === 'bank2' ? 'bank2CityId' : 'socialSecurityCityId'
+  const formKey = type === 'bank'
+    ? 'bankAccountCity'
+    : type === 'bank2' ? 'bank2AccountCity' : 'socialSecurityLocation'
   areaSelections[cityIdKey] = ''
   areaOptions[citiesKey] = provinceId ? await queryAreaOptions(provinceId) : []
   const province = areaOptions.provinces.find((item) => String(item.id) === String(provinceId))
@@ -437,10 +462,26 @@ async function handleAreaCityChange(type) {
     updateCurrentAddress()
     return
   }
-  const provinceId = type === 'bank' ? areaSelections.bankProvinceId : areaSelections.socialSecurityProvinceId
-  const cityId = type === 'bank' ? areaSelections.bankCityId : areaSelections.socialSecurityCityId
-  const cities = type === 'bank' ? areaOptions.bankCities : areaOptions.socialSecurityCities
-  const formKey = type === 'bank' ? 'bankAccountCity' : 'socialSecurityLocation'
+  if (type === 'nativePlace') {
+    areaSelections.nativePlaceDistrictId = ''
+    areaOptions.nativePlaceDistricts = areaSelections.nativePlaceCityId
+      ? await queryAreaOptions(areaSelections.nativePlaceCityId)
+      : []
+    updateNativePlace()
+    return
+  }
+  const provinceId = type === 'bank'
+    ? areaSelections.bankProvinceId
+    : type === 'bank2' ? areaSelections.bank2ProvinceId : areaSelections.socialSecurityProvinceId
+  const cityId = type === 'bank'
+    ? areaSelections.bankCityId
+    : type === 'bank2' ? areaSelections.bank2CityId : areaSelections.socialSecurityCityId
+  const cities = type === 'bank'
+    ? areaOptions.bankCities
+    : type === 'bank2' ? areaOptions.bank2Cities : areaOptions.socialSecurityCities
+  const formKey = type === 'bank'
+    ? 'bankAccountCity'
+    : type === 'bank2' ? 'bank2AccountCity' : 'socialSecurityLocation'
   const province = areaOptions.provinces.find((item) => String(item.id) === String(provinceId))
   const city = cities.find((item) => String(item.id) === String(cityId))
   form[formKey] = [province?.name, city?.name].filter(Boolean).join('')
@@ -452,6 +493,13 @@ function updateCurrentAddress() {
   const district = areaOptions.currentAddressDistricts.find((item) => String(item.id) === String(areaSelections.currentAddressDistrictId))
   const prefix = [province?.name, city?.name, district?.name].filter(Boolean).join('')
   form.currentAddress = [prefix, currentAddressDetail.value.trim()].filter(Boolean).join('')
+}
+
+function updateNativePlace() {
+  const province = areaOptions.provinces.find((item) => String(item.id) === String(areaSelections.nativePlaceProvinceId))
+  const city = areaOptions.nativePlaceCities.find((item) => String(item.id) === String(areaSelections.nativePlaceCityId))
+  const district = areaOptions.nativePlaceDistricts.find((item) => String(item.id) === String(areaSelections.nativePlaceDistrictId))
+  form.nativePlace = [province?.name, city?.name, district?.name].filter(Boolean).join('')
 }
 
 function isMobileDevice() {
@@ -503,6 +551,9 @@ function buildPayload() {
   const payload = {}
   for (const [key, value] of Object.entries(form)) {
     if (systemFields.has(key) || hrLockedFields.has(key)) continue
+    if (['idCardAddress', 'currentAddress'].includes(key) && !isValidAddressText(value)) {
+      throw new Error('地址只能填写字母、数字、汉字、括号和横杠')
+    }
     // 显式保存清空操作；数字和日期的空值不能发送空字符串。
     if (!hasValue(value)) {
       payload[key] = numberFields.has(key) || dateFields.has(key) ? null : ''
@@ -571,6 +622,14 @@ async function handleSubmit() {
 
 function hasValue(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
+}
+
+function sanitizeAddressText(value) {
+  return String(value || '').replace(/[^A-Za-z0-9\u4e00-\u9fff()（）\-—－]/g, '')
+}
+
+function isValidAddressText(value) {
+  return sanitizeAddressText(value) === String(value || '').trim()
 }
 
 function pickBestText(...values) {
@@ -699,16 +758,20 @@ function getSuffix(filename) {
 
 async function handleFileChange(field, event) {
   if (readonly.value || actionLoading.value || uploadState[field]) return
-  const [file] = Array.from(event.target.files || [])
+  const files = Array.from(event.target.files || [])
   event.target.value = ''
-  if (!file) {
+  if (!files.length) {
     return
   }
 
   uploadState[field] = true
 
   try {
-    form[field] = await uploadFile(file)
+    const urls = []
+    for (const file of files) {
+      urls.push(await uploadFile(file))
+    }
+    form[field] = [...getUploadUrls(form[field]), ...urls].join(',')
   } catch (error) {
     window.alert(error.message || '上传失败，请稍后重试')
   } finally {
@@ -754,6 +817,10 @@ function clearUpload(field) {
 
 function isImageUrl(value) {
   return /\.(png|jpe?g|webp|gif|bmp|svg)(\?.*)?$/i.test(String(value || ''))
+}
+
+function getUploadUrls(value) {
+  return String(value || '').split(',').map((item) => item.trim()).filter(Boolean)
 }
 </script>
 
@@ -813,25 +880,18 @@ function isImageUrl(value) {
           </div>
           <label>
             <span>邮箱</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('email', form.email) }}</strong>
-            <input
-              v-else
-              v-model.trim="form.email"
-              type="email"
-              inputmode="email"
-              placeholder="请输入个人邮箱"
-            />
+            <strong class="static-value">{{ formatDisplay('email', form.email) }}</strong>
           </label>
         </section>
 
         <section class="form-section">
           <h2>身份信息</h2>
-          <label>
+          <label class="required-text-field">
             <span>身份证姓名</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('idCardName', form.idCardName) }}</strong>
             <input v-else v-model.trim="form.idCardName" type="text" placeholder="请输入身份证姓名" />
           </label>
-          <label>
+          <label class="required-text-field">
             <span>身份证号</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('idCardNumber', form.idCardNumber) }}</strong>
             <input v-else v-model.trim="form.idCardNumber" type="text" @change="applyIdCardInfo(form.idCardNumber)" placeholder="请输入身份证号" />
@@ -843,12 +903,8 @@ function isImageUrl(value) {
           </label>
           <label>
             <span>性别</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('gender', form.gender) }}</strong>
-            <select v-else v-model.number="form.gender">
-              <option value="">请选择</option>
-              <option :value="1">男</option>
-              <option :value="2">女</option>
-            </select>
+            <strong class="static-value">{{ formatDisplay('gender', form.gender) }}</strong>
+            <small v-if="!readonly" class="field-tip">性别根据身份证号自动带出，不可手动修改</small>
           </label>
           <label>
             <span>民族</span>
@@ -861,13 +917,20 @@ function isImageUrl(value) {
           <label>
             <span>籍贯</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('nativePlace', form.nativePlace) }}</strong>
-            <input
-              v-else
-              v-model.trim="form.nativePlace"
-              type="text"
-              placeholder="请填写 XX省XX县/区（例：四川省成都市）"
-            />
-            <small v-if="!readonly" class="field-tip">填写说明：请填写 XX 省 XX 县 / 县级市 / 区（例：四川省成都市）</small>
+            <div v-else class="area-selects address-area-selects">
+              <select v-model="areaSelections.nativePlaceProvinceId" @change="handleAreaProvinceChange('nativePlace')">
+                <option value="">请选择省</option>
+                <option v-for="item in areaOptions.provinces" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+              <select v-model="areaSelections.nativePlaceCityId" :disabled="!areaSelections.nativePlaceProvinceId" @change="handleAreaCityChange('nativePlace')">
+                <option value="">请选择市</option>
+                <option v-for="item in areaOptions.nativePlaceCities" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+              <select v-model="areaSelections.nativePlaceDistrictId" :disabled="!areaSelections.nativePlaceCityId" @change="updateNativePlace">
+                <option value="">请选择区/县</option>
+                <option v-for="item in areaOptions.nativePlaceDistricts" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+            </div>
           </label>
           <label>
             <span>户籍类型</span>
@@ -880,7 +943,7 @@ function isImageUrl(value) {
           <label class="full-row">
             <span>身份证地址</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('idCardAddress', form.idCardAddress) }}</strong>
-            <textarea v-else v-model.trim="form.idCardAddress" rows="3" placeholder="请输入身份证地址"></textarea>
+            <textarea v-else v-model.trim="form.idCardAddress" rows="3" placeholder="请输入身份证地址" @input="form.idCardAddress = sanitizeAddressText(form.idCardAddress)"></textarea>
           </label>
           <label class="full-row">
             <span>现居住地址</span>
@@ -899,7 +962,7 @@ function isImageUrl(value) {
                 <option v-for="item in areaOptions.currentAddressDistricts" :key="item.id" :value="item.id">{{ item.name }}</option>
               </select>
             </div>
-            <textarea v-if="!readonly" v-model.trim="currentAddressDetail" rows="3" placeholder="请填写详细地址" @input="updateCurrentAddress"></textarea>
+            <textarea v-if="!readonly" v-model.trim="currentAddressDetail" rows="3" placeholder="请填写详细地址" @input="currentAddressDetail = sanitizeAddressText(currentAddressDetail); updateCurrentAddress()"></textarea>
           </label>
           <label>
             <span>身份证有效期</span>
@@ -915,15 +978,6 @@ function isImageUrl(value) {
               <option :value="2">已婚</option>
               <option :value="3">离异</option>
               <option :value="4">丧偶</option>
-            </select>
-          </label>
-          <label>
-            <span>是否二次入职</span>
-            <strong v-if="readonly" class="static-value">{{ formatDisplay('isSecondChild', form.isSecondChild) }}</strong>
-            <select v-else v-model.number="form.isSecondChild">
-              <option value="">请选择</option>
-              <option :value="0">否</option>
-              <option :value="1">是</option>
             </select>
           </label>
         </section>
@@ -1039,7 +1093,16 @@ function isImageUrl(value) {
           <label>
             <span>开户城市</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('bank2AccountCity', form.bank2AccountCity) }}</strong>
-            <input v-else v-model.trim="form.bank2AccountCity" type="text" placeholder="请输入开户城市" />
+            <div v-else class="area-selects">
+              <select v-model="areaSelections.bank2ProvinceId" @change="handleAreaProvinceChange('bank2')">
+                <option value="">请选择省</option>
+                <option v-for="item in areaOptions.provinces" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+              <select v-model="areaSelections.bank2CityId" :disabled="!areaSelections.bank2ProvinceId" @change="handleAreaCityChange('bank2')">
+                <option value="">请选择市</option>
+                <option v-for="item in areaOptions.bank2Cities" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+            </div>
           </label>
           <label>
             <span>支行名称</span>
@@ -1102,7 +1165,7 @@ function isImageUrl(value) {
           </label>
         </section>
 
-        <section class="form-section">
+        <!-- <section class="form-section">
           <h2>入职信息</h2>
           <label>
             <span>社保缴纳地</span>
@@ -1118,9 +1181,9 @@ function isImageUrl(value) {
               </select>
             </div>
           </label>
-        </section>
+        </section> -->
 
-        <section class="form-section">
+        <!-- <section class="form-section">
           <h2>任职信息（人事维护，仅查看）</h2>
           <div class="readonly-grid">
             <div v-for="[key, label] in hrInfoFields" :key="key" class="readonly-item">
@@ -1128,7 +1191,7 @@ function isImageUrl(value) {
               <strong>{{ formatDisplay(key, form[key]) }}</strong>
             </div>
           </div>
-        </section>
+        </section> -->
 
         <section class="form-section">
           <h2>附件与备注</h2>
@@ -1140,6 +1203,7 @@ function isImageUrl(value) {
                 class="file-input"
                 type="file"
                 :accept="accept"
+                :multiple="multiUploadFields.has(field)"
                 :disabled="Boolean(uploadState[field])"
                 @change="handleFileChange(field, $event)"
               />
@@ -1148,7 +1212,7 @@ function isImageUrl(value) {
                 :class="{ disabled: Boolean(uploadState[field]) }"
                 :for="uploadState[field] ? undefined : `upload-${field}`"
               >
-                {{ uploadState[field] ? '上传中...' : form[field] ? '重新上传' : '选择文件' }}
+                {{ uploadState[field] ? '上传中...' : multiUploadFields.has(field) && form[field] ? '继续上传' : form[field] ? '重新上传' : '选择文件' }}
               </label>
               <button
                 v-if="form[field]"
@@ -1161,16 +1225,18 @@ function isImageUrl(value) {
               </button>
             </div>
             <div v-if="form[field]" class="upload-result">
-              <img v-if="accept === 'image/*' || isImageUrl(form[field])" :src="form[field]" :alt="label" />
-              <a :href="form[field]" target="_blank" rel="noreferrer">查看已上传附件</a>
+              <template v-for="url in getUploadUrls(form[field])" :key="url">
+                <img v-if="accept === 'image/*' || isImageUrl(url)" :src="url" :alt="label" />
+                <a :href="url" target="_blank" rel="noreferrer">查看已上传附件</a>
+              </template>
             </div>
             <strong v-else-if="readonly" class="static-value">未上传</strong>
           </div>
-          <label class="full-row">
+          <!-- <label class="full-row">
             <span>备注</span>
             <strong v-if="readonly" class="static-value">{{ formatDisplay('remarks', form.remarks) }}</strong>
             <textarea v-else v-model.trim="form.remarks" rows="4" placeholder="请输入补充说明"></textarea>
-          </label>
+          </label> -->
         </section>
 
       </fieldset>
@@ -1370,6 +1436,16 @@ label {
     font-size: 28px;
     line-height: 1.3;
   }
+}
+
+label:has(select) > span:first-child::before,
+label:has(input) > span:first-child::before,
+label:has(textarea) > span:first-child::before,
+.upload-field > span::before {
+  content: '*';
+  margin-right: 6px;
+  color: $danger;
+  font-weight: 700;
 }
 
 .full-row {
