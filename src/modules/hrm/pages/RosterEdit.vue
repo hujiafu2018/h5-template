@@ -338,6 +338,23 @@ const uploadFields = [
 ]
 const multiUploadFields = new Set(['bankAccountImage', 'physicalExamReport'])
 
+const requiredFields = [
+  ['idCardName', '身份证姓名'], ['idCardNumber', '身份证号'], ['birthday', '出生日期'],
+  ['gender', '性别'], ['nation', '民族'], ['nativePlace', '籍贯'], ['householdType', '户籍类型'],
+  ['idCardAddress', '身份证地址'], ['currentAddress', '现居住地址'], ['idCardValidDate', '身份证有效期'],
+  ['maritalStatus', '婚姻状况'], ['educationLevel', '学历'], ['graduateSchool', '毕业学校'],
+  ['studiedMajor', '专业'], ['graduationDate', '毕业日期'], ['firstJobDate', '首次工作日期'],
+  ['emergencyContactName', '联系人'], ['emergencyContactPhone', '联系电话'],
+  ['emergencyContactRelation', '关系'], ['bankName', '开户行'],
+  ['bankAccountCity', '开户城市'], ['bankBranchName', '支行名称'],
+  ['bankAccountNumber', '银行卡号'], ['bank2Name', '开户行'],
+  ['bank2AccountCity', '开户城市'], ['bank2BranchName', '支行名称'],
+  ['bank2AccountNumber', '银行卡号'], ['politicalStatusId', '政治面貌'],
+  ['hasChildren', '是否有子女'], ['previousEmployer', '上一家公司'],
+  ['primaryIndustryBackground', '主要行业背景'], ['secondaryIndustryBackground', '次要行业背景'],
+  ...uploadFields.map(([field, label]) => [field, label]),
+]
+
 const readonlyFields = [
   ['name', '姓名'],
   ['employeePhone', '手机号'],
@@ -484,14 +501,14 @@ async function handleAreaCityChange(type) {
     : type === 'bank2' ? 'bank2AccountCity' : 'socialSecurityLocation'
   const province = areaOptions.provinces.find((item) => String(item.id) === String(provinceId))
   const city = cities.find((item) => String(item.id) === String(cityId))
-  form[formKey] = [province?.name, city?.name].filter(Boolean).join('')
+  form[formKey] = [province?.name, city?.name].filter(Boolean).join('-')
 }
 
 function updateCurrentAddress() {
   const province = areaOptions.provinces.find((item) => String(item.id) === String(areaSelections.currentAddressProvinceId))
   const city = areaOptions.currentAddressCities.find((item) => String(item.id) === String(areaSelections.currentAddressCityId))
   const district = areaOptions.currentAddressDistricts.find((item) => String(item.id) === String(areaSelections.currentAddressDistrictId))
-  const prefix = [province?.name, city?.name, district?.name].filter(Boolean).join('')
+  const prefix = [province?.name, city?.name, district?.name].filter(Boolean).join('-')
   form.currentAddress = [prefix, currentAddressDetail.value.trim()].filter(Boolean).join('')
 }
 
@@ -499,7 +516,7 @@ function updateNativePlace() {
   const province = areaOptions.provinces.find((item) => String(item.id) === String(areaSelections.nativePlaceProvinceId))
   const city = areaOptions.nativePlaceCities.find((item) => String(item.id) === String(areaSelections.nativePlaceCityId))
   const district = areaOptions.nativePlaceDistricts.find((item) => String(item.id) === String(areaSelections.nativePlaceDistrictId))
-  form.nativePlace = [province?.name, city?.name, district?.name].filter(Boolean).join('')
+  form.nativePlace = [province?.name, city?.name, district?.name].filter(Boolean).join('-')
 }
 
 function isMobileDevice() {
@@ -600,6 +617,12 @@ async function handleSaveDraft() {
 
 async function handleSubmit() {
   if (actionLoading.value || isUploading.value || readonly.value) return
+  const missingFields = requiredFields.filter(([key]) => !hasValue(form[key]))
+  clearRequiredFieldErrors()
+  if (missingFields.length) {
+    showRequiredFieldErrors(missingFields)
+    return
+  }
   actionLoading.value = 'submit'
   let draftSaved = false
   try {
@@ -618,6 +641,26 @@ async function handleSubmit() {
   } finally {
     actionLoading.value = ''
   }
+}
+
+function clearRequiredFieldErrors() {
+  if (typeof document === 'undefined') return
+  document.querySelectorAll('.field-error').forEach((element) => element.classList.remove('field-error'))
+}
+
+function showRequiredFieldErrors(fields) {
+  let firstField = null
+  if (typeof document !== 'undefined') {
+    const elements = Array.from(document.querySelectorAll('.roster-form label, .roster-form .upload-field'))
+    fields.forEach(([key, label], index) => {
+      const matches = elements.filter((element) => element.querySelector(':scope > span')?.textContent?.trim() === label)
+      const field = matches[key.startsWith('bank2') ? 1 : 0]
+      field?.classList.add('field-error')
+      if (index === 0) firstField = field
+    })
+    firstField?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+  window.alert(`请先填写${fields[0][1]}`)
 }
 
 function hasValue(value) {
@@ -1476,6 +1519,18 @@ textarea {
   &::placeholder {
     color: #9aa6b2;
   }
+}
+
+.field-error input,
+.field-error select,
+.field-error textarea {
+  border-color: $danger;
+  box-shadow: 0 0 0 4px rgba(180, 35, 24, 0.12);
+}
+
+.field-error .upload-button {
+  border-color: $danger;
+  color: $danger;
 }
 
 input,
