@@ -197,12 +197,11 @@ onBeforeUnmount(() => {
 <template>
   <main class="auth-page">
     <section class="auth-card">
-      <h1>{{ loggedIn ? '登录成功' : '手机验证码登录' }}</h1>
-      <template v-if="loggedIn">
-        <p class="description">您已完成身份验证。</p>
-      </template>
-      <form v-else-if="positions.length" @submit.prevent="handleConfirmPosition">
-        <p class="description">请选择本次登录岗位</p>
+      <header>
+        <h1>{{ loggedIn ? '登录成功' : positions.length ? '选择岗位' : '欢迎登录' }}</h1>
+        <p>{{ loggedIn ? '您已完成身份验证。' : positions.length ? '请选择本次登录使用的岗位' : '使用手机短信验证码登录' }}</p>
+      </header>
+      <form v-if="!loggedIn && positions.length" @submit.prevent="handleConfirmPosition">
         <div class="position-list">
           <label
             v-for="position in positions"
@@ -224,12 +223,21 @@ onBeforeUnmount(() => {
         </button>
         <button class="secondary" :disabled="loading" type="button" @click="cancelPosition">返回</button>
       </form>
-      <form v-else @submit.prevent="handleLogin">
-        <p class="description">请输入手机号及短信验证码</p>
+      <form v-else-if="!loggedIn" @submit.prevent="handleLogin">
         <label for="phone">手机号</label>
-        <input id="phone" v-model.trim="phone" type="tel" autocomplete="tel" maxlength="11" placeholder="请输入手机号" :disabled="loading || sending" />
-        <label for="captcha">验证码</label>
-        <div class="captcha-row">
+        <div class="field">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="5" y="2" width="14" height="20" rx="3" />
+            <path d="M11 18h2" />
+          </svg>
+          <input id="phone" v-model.trim="phone" type="tel" autocomplete="tel" maxlength="11" placeholder="请输入手机号" :disabled="loading || sending" />
+        </div>
+        <label for="captcha">短信验证码</label>
+        <div class="field">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2 3.5 5.5V11Q4 18 12 22q8-4 8.5-11V5.5Z" />
+            <path d="m8.5 11.5 2.5 2.4 4.6-4.8" />
+          </svg>
           <input id="captcha" v-model.trim="captcha" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="请输入验证码" :disabled="loading" />
           <button class="captcha-button" type="button" :disabled="sending || countdown > 0 || loading" @click="handleSendCaptcha">
             {{ sending ? '发送中…' : countdown > 0 ? countdown + 's 后重发' : '获取验证码' }}
@@ -248,132 +256,189 @@ onBeforeUnmount(() => {
 <style scoped lang="scss">
 .auth-page {
   min-height: 100vh;
-  padding: 100px 32px 48px;
+  min-height: 100svh;
+  background: linear-gradient(#e0efff, #fff 19rem);
+  color: #152947;
+  padding: clamp(1rem, 8vh, 5rem) 0 2rem;
 }
 
 .auth-card {
-  max-width: 560px;
-  margin: 0 auto;
-  padding: 48px 36px;
-  border-radius: 24px;
-  background: #fff;
-  box-shadow: 0 12px 40px rgba(31, 41, 51, 0.06);
+  max-width: 460px;
+  margin: auto;
+  padding: 0 clamp(1.25rem, 7vw, 2rem) 2.5rem;
+}
+
+header {
+  margin: 0 clamp(-2rem, -7vw, -1.25rem) 1.5rem;
+  padding: 3rem clamp(1.25rem, 7vw, 2rem) 3.5rem;
+  background: url('./mountains.svg') right bottom / 100% auto no-repeat;
 }
 
 h1 {
-  margin: 0 0 20px;
-  font-size: 42px;
-  line-height: 1.4;
+  margin: 0;
+  font-size: 2rem;
+  line-height: 1.3;
+  letter-spacing: .04em;
 }
 
-.description {
-  margin: 0 0 48px;
-  color: #788391;
-  font-size: 28px;
+header p {
+  margin: .65rem 0 0;
+  font-size: .9375rem;
+  color: #506581;
 }
 
 form > label {
   display: block;
-  margin: 32px 0 16px;
-  font-size: 28px;
-  font-weight: 500;
+  margin: 1.5rem 0 .625rem;
+  font-size: .9375rem;
+  font-weight: 600;
 }
 
-input:not([type='radio']) {
-  width: 100%;
-  min-width: 0;
-  height: 88px;
-  padding: 0 24px;
-  border: 1px solid #dce1e8;
-  border-radius: 12px;
-  color: inherit;
-  background: #fff;
-  font-size: 30px;
-}
-
-.captcha-row {
+.field {
   display: flex;
-  gap: 16px;
+  align-items: center;
+  gap: .625rem;
+  padding: 0 .875rem;
+  height: 3.5rem;
+  background: #f5f8fc;
+  border: 1px solid #e4ebf4;
+  border-radius: .875rem;
+  color: #7386a0;
+
+  &:focus-within {
+    background: white;
+    border-color: #397af5;
+    color: #2465dc;
+    box-shadow: 0 0 0 .2rem #387afd15;
+  }
+
+  svg {
+    flex: none;
+    width: 1.25rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    height: 100%;
+    background: transparent;
+    color: #152947;
+    border: none;
+    outline: none;
+    font-size: 1rem;
+
+    &::placeholder {
+      color: #8796aa;
+      font-size: .9375rem;
+    }
+  }
 }
 
 .captcha-button {
-  flex-shrink: 0;
-  padding: 0 18px;
-  border-radius: 12px;
-  background: #eef2ff;
-  color: #315bcd;
-  font-size: 26px;
+  flex: none;
+  padding: .75rem 0 .75rem .75rem;
+  background: linear-gradient(#d6dfed, #d6dfed) left center / 1px 1.1rem no-repeat;
+  color: #155fd6;
+  font-weight: 500;
+  font-size: .875rem;
 }
 
-.primary,
-.secondary {
+.primary, .secondary {
   width: 100%;
-  min-height: 88px;
-  margin-top: 36px;
-  border-radius: 12px;
-  font-size: 30px;
+  min-height: 3.25rem;
+  border-radius: .875rem;
+  font-weight: 600;
+  letter-spacing: .04em;
 }
 
 .primary {
-  background: #315bcd;
-  color: #fff;
+  margin-top: 2rem;
+  background: linear-gradient(105deg, #2476eb, #305ce0);
+  box-shadow: 0 .5rem 1.25rem #235fe533;
+  color: white;
+
+  &:active { filter: brightness(.92); }
 }
 
 .secondary {
-  margin-top: 16px;
+  margin-top: .75rem;
   color: #526070;
   background: #f5f7fa;
 }
 
 button:disabled {
-  opacity: 0.55;
+  opacity: .6;
   cursor: default;
 }
 
-.error,
-.notice {
-  margin: 24px 0 0;
-  font-size: 26px;
+.error, .notice {
+  margin: .875rem 0 0;
+  font-size: .875rem;
+  overflow-wrap: anywhere;
 }
 
-.error {
-  color: #b42318;
-}
-
-.notice {
-  color: #20764a;
-}
+.error { color: #b42318; }
+.notice { color: #20764a; }
 
 .position-list {
   display: grid;
-  gap: 20px;
-  max-height: 50vh;
+  gap: .75rem;
+  max-height: 45vh;
   overflow-y: auto;
 }
 
 .position-option {
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 24px;
-  border: 1px solid #dce1e8;
-  border-radius: 12px;
-  font-size: 28px;
+  gap: .875rem;
+  padding: 1rem;
+  border: 1px solid #dce4ef;
+  border-radius: .875rem;
   overflow-wrap: anywhere;
+  cursor: pointer;
+
+  &.selected {
+    border-color: #3875ed;
+    background: #eff6ff;
+  }
+
+  input {
+    flex: none;
+    margin: 0;
+    width: 1.125rem;
+    height: 1.125rem;
+    accent-color: #2465dc;
+  }
+
+  > span {
+    display: grid;
+    gap: .375rem;
+    color: #526581;
+    font-size: .875rem;
+  }
+
+  strong {
+    font-size: 1rem;
+    color: #152947;
+  }
 }
 
-.position-option.selected {
-  border-color: #315bcd;
-  background: #eef2ff;
-}
+@media (min-width: 540px) {
+  .auth-page {
+    background: linear-gradient(125deg, #e2efff, #f6f9ff 55%, #e7f2ff);
+  }
 
-.position-option > span {
-  display: grid;
-  gap: 10px;
-}
-
-.position-option > span > span {
-  color: #526070;
-  font-size: 26px;
+  .auth-card {
+    background: linear-gradient(#e8f3ff, white 13rem);
+    border-radius: 1.5rem;
+    overflow: hidden;
+    box-shadow: 0 1rem 4rem #1d508717;
+  }
 }
 </style>
