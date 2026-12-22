@@ -7,7 +7,7 @@ import {
   queryChannelActivityReimbursement,
   queryChannelActivitySales,
 } from './service'
-import { activityType, activityTypes, formatTime, getActivityStatuses } from './shared'
+import { activityType, activityTypes, formatTime, getActivityStatuses } from '../utils/shared'
 
 const route = useRoute()
 const detail = reactive({ data: null, loading: false, error: '' })
@@ -328,21 +328,106 @@ function jump(id) {
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
-const previewDialog = ref(null)
-const previewUrls = ref([])
-const previewIndex = ref(0)
+const videoGroup = computed(() => ({
+  label: haige.value ? '现场数桌视频' : '活动视频',
+  urls: videos.value,
+  video: true,
+}))
 
-async function previewImages(urls, index) {
-  previewUrls.value = urls
-  previewIndex.value = index
+// 按页面顺序合并，用分组和序号定位，避免重复 URL 或异步加载改变当前项。
+const previewItems = computed(() => {
+  const groups = [
+    ...photoGroups.value,
+    ...(sells.value ? [videoGroup.value] : []),
+    ...reimbursementPhotos.value,
+    ...(haige.value ? actorPhotos.value : []),
+  ]
+  return groups.flatMap(({ label, urls, video }) =>
+    urls.map((url, index) => ({ key: label + ':' + index, label, url, video })),
+  )
+})
+const previewDialog = ref(null)
+const previewKey = ref('')
+const previewIndex = computed(() => previewItems.value.findIndex(item => item.key === previewKey.value))
+const currentMedia = computed(() => previewItems.value[previewIndex.value])
+
+const previewTrack = ref(null)
+const playingVideoKey = ref('')
+
+function getActiveVideo() {
+  return previewTrack.value?.children[previewIndex.value]?.querySelector('video')
+}
+
+async function playActiveVideo() {
+  const video = getActiveVideo()
+  if (!video || !previewDialog.value?.open) return
+  try {
+    await video.play()
+  } catch {
+    // 移动端可能限制有声音的自动播放，静音播放作为兼容方案。
+    if (video !== getActiveVideo() || !previewDialog.value?.open) return
+    video.muted = true
+    try {
+      await video.play()
+    } catch {
+      // 保留中央播放按钮，允许用户手动播放。
+    }
+  }
+}
+
+function toggleVideo() {
+  const video = getActiveVideo()
+  if (!video) return
+  if (video.paused) {
+    void playActiveVideo()
+  } else {
+    video.pause()
+  }
+}
+
+watch(previewKey, async (key) => {
   await nextTick()
-  previewDialog.value?.showModal()
+  if (key && key === previewKey.value) void playActiveVideo()
+})
+
+async function openPreview(group, index) {
+  previewKey.value = group.label + ':' + index
+  previewDialog.value.showModal()
+  await nextTick()
+  scrollToMedia(previewIndex.value, 'instant')
+}
+
+function scrollToMedia(index, behavior = 'smooth') {
+  const track = previewTrack.value
+  if (!track || index < 0) return
+  track.scrollTo({ left: index * track.clientWidth, behavior })
 }
 
 function movePreview(step) {
-  previewIndex.value = (previewIndex.value + step + previewUrls.value.length) % previewUrls.value.length
+  const items = previewItems.value
+  if (items.length < 2) return
+  scrollToMedia((previewIndex.value + step + items.length) % items.length)
 }
 
+function syncPreview() {
+  const track = previewTrack.value
+  if (!track || !track.clientWidth) return
+  const index = Math.round(track.scrollLeft / track.clientWidth)
+  const item = previewItems.value[index]
+  if (item && item.key !== previewKey.value) {
+    track.querySelectorAll('video').forEach(video => video.pause())
+    previewKey.value = item.key
+  }
+}
+
+function closePreview() {
+  previewTrack.value?.querySelectorAll('video').forEach(video => video.pause())
+  playingVideoKey.value = ''
+  previewKey.value = ''
+  previewDialog.value?.close()
+}
+
+watch(activityId, closePreview)
 watch(activityId, load, { immediate: true })
 
 onMounted(() => {
@@ -536,7 +621,7 @@ onBeforeUnmount(() => {
                       type="button"
                       class="thumbnail"
                       :aria-label="group.label + ' ' + (index + 1) + '，查看大图'"
-                      @click="previewImages(group.urls, index)"
+                      @click="openPreview(group, index)"
                     >
                       <img :src="url" :alt="group.label + ' ' + (index + 1)" loading="lazy" />
                     </button>
@@ -546,18 +631,21 @@ onBeforeUnmount(() => {
               </div>
               <section v-if="sells" class="subsection video-section">
                 <div class="subhead">
-                  <h3>{{ haige ? '现场数桌视频' : '活动视频' }}</h3>
+                  <h3>{{ videoGroup.label }}</h3>
                   <span v-if="videos.length">{{ videos.length }} 个</span>
                 </div>
                 <div v-if="videos.length" class="videos">
-                  <video
+                  <button
                     v-for="(url, index) in videos"
                     :key="index"
-                    :src="url"
-                    controls
-                    playsinline
-                    preload="metadata"
-                  />
+                    class="video-thumbnail"
+                    type="button"
+                    :aria-label="videoGroup.label + ' ' + (index + 1) + '，预览视频'"
+                    @click="openPreview(videoGroup, index)"
+                  >
+                    <video :src="url" muted playsinline preload="metadata" aria-hidden="true" />
+                    <span aria-hidden="true">▶</span>
+                  </button>
                 </div>
                 <p v-else class="muted">暂无视频</p>
               </section>
@@ -598,7 +686,7 @@ onBeforeUnmount(() => {
                         type="button"
                         class="thumbnail"
                         :aria-label="group.label + ' ' + (index + 1) + '，查看大图'"
-                        @click="previewImages(group.urls, index)"
+                        @click="openPreview(group, index)"
                       >
                         <img :src="url" :alt="group.label + ' ' + (index + 1)" loading="lazy" />
                       </button>
@@ -629,7 +717,7 @@ onBeforeUnmount(() => {
                         type="button"
                         class="thumbnail"
                         :aria-label="group.label + ' ' + (index + 1) + '，查看大图'"
-                        @click="previewImages(group.urls, index)"
+                        @click="openPreview(group, index)"
                       >
                         <img :src="url" :alt="group.label + ' ' + (index + 1)" loading="lazy" />
                       </button>
@@ -647,18 +735,56 @@ onBeforeUnmount(() => {
     <dialog
       ref="previewDialog"
       class="preview"
-      aria-label="图片预览"
-      @click.self="previewDialog?.close()"
+      aria-label="图片和视频预览"
+      @cancel.prevent="closePreview"
+      @click.self="closePreview"
       @keydown.left="movePreview(-1)"
       @keydown.right="movePreview(1)"
     >
-      <button type="button" class="close-preview" aria-label="关闭预览" @click="previewDialog?.close()">×</button>
-      <img v-if="previewUrls.length" :src="previewUrls[previewIndex]" alt="活动图片大图" />
-      <div v-if="previewUrls.length > 1" class="preview-controls">
-        <button type="button" @click="movePreview(-1)">上一张</button>
-        <span>{{ previewIndex + 1 }} / {{ previewUrls.length }}</span>
-        <button type="button" @click="movePreview(1)">下一张</button>
-      </div>
+      <button type="button" class="close-preview" aria-label="关闭预览" @click="closePreview">
+        <img src="https://img.tanjiu.cn/home/C613887498076098.png" alt="" />
+      </button>
+      <template v-if="currentMedia">
+        <div ref="previewTrack" class="preview-track" @scroll.passive="syncPreview">
+          <div v-for="item in previewItems" :key="item.key" class="preview-slide">
+            <template v-if="item.video">
+              <video
+                :src="item.url"
+                :aria-label="item.label"
+                controls playsinline webkit-playsinline preload="metadata"
+                @keydown.stop
+                @play="item.key === previewKey ? playingVideoKey = item.key : $event.target.pause()"
+                @pause="playingVideoKey === item.key && (playingVideoKey = '')"
+                @ended="playingVideoKey === item.key && (playingVideoKey = '')"
+              />
+              <button
+                v-if="previewKey === item.key && playingVideoKey !== item.key"
+                class="preview-play"
+                type="button"
+                aria-label="播放视频"
+                @click="toggleVideo"
+              >▶</button>
+            </template>
+            <img v-else :src="item.url" :alt="item.label" loading="lazy" draggable="false" />
+          </div>
+        </div>
+        <div class="preview-controls" aria-live="polite">
+          <span>{{ currentMedia.label }}</span>
+          <div v-if="previewItems.length > 1">
+            <button type="button" @click="movePreview(-1)">上一项</button>
+            {{ previewIndex + 1 }} / {{ previewItems.length }}
+            <button type="button" @click="movePreview(1)">下一项</button>
+          </div>
+          <div class="preview-strip">
+            <button v-for="(item, index) in previewItems" :key="item.key"
+              type="button" :class="{ active: index === previewIndex }"
+              :aria-label="item.label + ' ' + (index + 1)" @click="scrollToMedia(index)">
+              <span v-if="item.video">▶</span>
+              <img v-else :src="item.url" alt="" loading="lazy" />
+            </button>
+          </div>
+        </div>
+      </template>
     </dialog>
   </div>
 </template>
@@ -874,7 +1000,30 @@ h4 {
   gap: 20px;
 }
 
+.video-thumbnail {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+
+  span {
+    grid-area: 1 / 1;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    height: 3rem;
+    width: 3rem;
+    line-height: 3rem;
+    font-size: 1.25rem;
+    color: white;
+    background: #0008;
+    border-radius: 50%;
+  }
+}
+
 .videos video {
+  grid-area: 1 / 1;
+  pointer-events: none;
   display: block;
   width: 100%;
   max-height: 640px;
@@ -946,54 +1095,141 @@ h4 {
   max-width: none;
   max-height: none;
   margin: 0;
-  padding: 100px 24px 120px;
+  padding: calc(4rem + env(safe-area-inset-top)) 0 calc(10.5rem + env(safe-area-inset-bottom));
   border: 0;
-  background: #17131deF;
+  background: #111015;
   color: #fff;
+  font-size: .9375rem;
+  overscroll-behavior: contain;
 }
 
 .preview[open] {
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
 }
 
 .preview::backdrop {
-  background: #17131d;
+  background: #111015;
 }
 
-.preview img {
+.preview-track {
+  display: flex;
   width: 100%;
-  max-width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  touch-action: pan-x pinch-zoom;
+}
+
+.preview-slide {
+  position: relative;
+  flex: 0 0 100%;
+  min-width: 0;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  scroll-snap-align: center;
+}
+
+.preview-slide img,
+.preview-slide video {
+  grid-area: 1 / 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   max-height: 100%;
   object-fit: contain;
 }
 
-.close-preview {
-  position: absolute;
-  top: 24px;
-  right: 24px;
-  width: 68px;
-  height: 68px;
+.preview-play {
+  grid-area: 1 / 1;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  height: 4rem;
+  padding: 0 0 0 .2rem;
   border-radius: 50%;
-  color: #fff;
-  background: #ffffff32;
-  font-size: 48px;
+  background: #0009;
+  color: white;
+  font-size: 1.75rem;
   line-height: 1;
 }
 
-.preview-controls {
+.close-preview {
   position: absolute;
-  bottom: 32px;
-  display: flex;
-  align-items: center;
-  gap: 36px;
+  top: calc(.75rem + env(safe-area-inset-top));
+  right: 1rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: .625rem;
+  border-radius: 50%;
+  background: #ffffff24;
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
 }
 
-.preview-controls button {
-  padding: 12px 24px;
-  border-radius: 12px;
-  color: #fff;
-  background: #ffffff32;
+.preview-controls {
+  width: 100%;
+  padding: 0 1rem;
+  position: absolute;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  display: grid;
+  gap: .625rem;
+  text-align: center;
+
+  div {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    justify-content: center;
+  }
+
+  button {
+    padding: .75rem 1rem;
+    border-radius: 2rem;
+    color: white;
+    background: #ffffff24;
+  }
+}
+
+.preview-controls .preview-strip {
+  justify-content: flex-start;
+  overflow-x: auto;
+  gap: .5rem;
+  padding: .2rem;
+  scrollbar-width: none;
+
+  button {
+    flex: 0 0 3rem;
+    height: 3rem;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: .375rem;
+    overflow: hidden;
+  }
+
+  button.active {
+    border-color: white;
+  }
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
 }
 
 .facts {

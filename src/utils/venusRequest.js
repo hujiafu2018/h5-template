@@ -19,7 +19,9 @@ async function send(config) {
       clearVenusToken()
       const route = router.currentRoute.value
       if (route.meta.requiresVenusAuth) {
-        void router.replace(getVenusLoginLocation(route))
+        void router.replace(route.name === 'IamVenusSwitchPosition'
+          ? { name: 'IamVenusAuthByPhone', query: route.query }
+          : getVenusLoginLocation(route))
       }
     }
 
