@@ -8,14 +8,13 @@ function createRequestError(message, payload) {
   return error
 }
 
-function mergeHeaders(configHeaders = {}, body) {
+function mergeHeaders(configHeaders = {}, body, authToken = localStorage.getItem('xtoken')) {
   const headers = {
     ...configHeaders,
   }
 
-  const xtoken = localStorage.getItem('xtoken')
-  if (xtoken) {
-    headers.xtoken = xtoken
+  if (authToken) {
+    headers.xtoken = authToken
   }
 
   if (body != null && !(body instanceof FormData) && !headers['Content-Type']) {
@@ -98,7 +97,7 @@ async function request(config) {
   try {
     const response = await fetch(buildUrl(config.url, config.params), {
       method: config.method || 'GET',
-      headers: mergeHeaders(config.headers, body),
+      headers: mergeHeaders(config.headers, body, config.authToken),
       body,
       signal: controller.signal,
       credentials: config.credentials || 'same-origin',

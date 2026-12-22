@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { moduleRoutes } from '@/modules'
+import { getVenusLoginLocation, getVenusToken } from '@/utils/venusAuth'
 
 const routes = [
   {
@@ -15,6 +16,12 @@ const router = createRouter({
   scrollBehavior() {
     return { top: 0 }
   },
+})
+
+router.beforeEach((to) => {
+  if (to.meta.requiresVenusAuth && !getVenusToken()) {
+    return getVenusLoginLocation(to)
+  }
 })
 
 export default router
