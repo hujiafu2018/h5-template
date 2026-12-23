@@ -1339,15 +1339,14 @@ td.empty {
 
 .thumbs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
 
 .thumbnail {
   display: block;
   width: 100%;
   padding: 0;
-  aspect-ratio: 3 / 4;
   overflow: hidden;
   border: 1px solid #e4dfeb;
   border-radius: 12px;
@@ -1357,11 +1356,6 @@ td.empty {
 .thumbnail img {
   display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.proof .thumbnail img {
-  object-fit: contain;
+  height: auto;
 }
 </style>
