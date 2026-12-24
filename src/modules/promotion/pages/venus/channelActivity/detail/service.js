@@ -8,6 +8,10 @@ export function queryChannelActivityPhotos(id) {
   return request.post('/qinglong/tasting/order/queryPhotoByOrderId', { id })
 }
 
+export function queryHaigeParticipants(id) {
+  return request.post('/qinglong/hghw/order/person/list', { id })
+}
+
 export function queryChannelActivityReimbursement(id) {
   return request.post(
     '/qinglong/tasting/writeoff/mealsFeeAudit/queryDetailByWriteoffOrderId',

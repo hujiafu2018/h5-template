@@ -1,13 +1,13 @@
 export const activityTypes = {
   联谊会: {
-    detail: { owners: true, subtype: true },
+    detail: { consumers: true, owners: true, subtype: true },
     subtypes: [
       { label: '联谊会', sceneList: [1220] },
       { label: '一对一联谊会', sceneList: [1221] },
     ],
   },
   品鉴会: {
-    detail: { outlet: true, consumers: true, subtype: true },
+    detail: { outlet: true, consumers: true, owners: true, subtype: true },
     subtypes: [
       { label: '请进来', sceneList: [1200, 1100, 1201] },
       { label: '走出去', sceneList: [1210, 1110, 1211] },

@@ -6,6 +6,7 @@ import {
   queryChannelActivityPhotos,
   queryChannelActivityReimbursement,
   queryChannelActivitySales,
+  queryHaigeParticipants,
 } from './service'
 import { activityType, activityTypes, formatTime, getActivityStatuses } from '../utils/shared'
 
@@ -14,6 +15,7 @@ const detail = reactive({ data: null, loading: false, error: '' })
 const photos = reactive({ data: null, loading: false, error: '' })
 const reimbursement = reactive({ data: null, loading: false, error: '' })
 const sales = reactive({ data: null, loading: false, error: '' })
+const participants = reactive({ data: null, loading: false, error: '' })
 
 const activityId = computed(() => typeof route.query.id === 'string' ? route.query.id.trim() : '')
 const data = computed(() => detail.data || {})
@@ -76,6 +78,7 @@ const appliedWine = computed(() => productRows(data.value.goodsList))
 const appliedGifts = computed(() => list(data.value.giftGoodsList).map((item) => {
   if (typeof item === 'string') return { product: item }
   return {
+    skuId: String(item.skuId ?? '').trim(),
     product: item.skuName || item.productName || item.commodityName || item.name,
     quantity: item.qty ?? item.productApplyCount ?? item.count ?? item.applyQty,
     unit: item.unit || '瓶',
@@ -113,11 +116,16 @@ const fields = computed(() => [
 ])
 
 const people = computed(() => Array.isArray(data.value.activityPersonList) ? data.value.activityPersonList : null)
-const consumers = computed(() => list(data.value.activityConsumerPersonInfoList).length
-  ? data.value.activityConsumerPersonInfoList
-  : list(people.value).filter((item) => [50, 140].includes(Number(item.type))),
+const consumers = computed(() => {
+  if (haige.value) return list(participants.data?.consumerList)
+  return list(data.value.activityConsumerPersonInfoList).length
+    ? data.value.activityConsumerPersonInfoList
+    : list(people.value).filter((item) => [50, 140].includes(Number(item.type)))
+})
+const owners = computed(() => haige.value
+  ? list(participants.data?.orgList)
+  : list(people.value).filter((item) => Number(item.type) === 20),
 )
-const owners = computed(() => list(people.value).filter((item) => Number(item.type) === 20))
 const legacyConsumers = computed(() => list(data.value.inStoreActivityPersonList).map((item) => ({
   category: { 120: '潭酒老客', 130: '意向客户' }[item.scene ?? item.type] ?? item.scene ?? item.type,
   quantity: item.activityPersonInfoExtendBo?.joinQty ?? item.joinQty ?? item.qty,
@@ -126,6 +134,9 @@ const legacyConsumerCount = computed(() => legacyConsumers.value.reduce(
   (sum, row) => sum + Number(row.quantity || 0), 0,
 ))
 const attendeeCount = computed(() => {
+  if (haige.value) {
+    return participants.data ? consumers.value.length + owners.value.length : undefined
+  }
   if (!people.value && !consumers.value.length && !legacyConsumers.value.length) return undefined
   const others = list(people.value).filter((item) => ![50, 100, 140].includes(Number(item.type))).length
   return others + (consumers.value.length || legacyConsumerCount.value)
@@ -137,7 +148,7 @@ const signupCount = computed(() => {
   return new Set(records.map((item) => item.employeeId)).size
 })
 
-const joinCount = (row) => row.activityPersonInfoExtendBo?.joinQty ?? row.joinQty
+const joinCount = (row) => row.activityPersonInfoExtendBo?.joinQty ?? row.joinQty ?? 0
 const showLegacyConsumers = computed(() => store.value && !consumers.value.length && legacyConsumers.value.length > 0)
 const consumerHeaders = computed(() => showLegacyConsumers.value
   ? ['消费者类型', '人数']
@@ -154,10 +165,15 @@ const consumerRows = computed(() => {
     ...(haige.value ? [display(joinCount(row))] : []),
   ])
 })
+const ownerHeaders = computed(() => [
+  ...(!haige.value ? ['参会人姓名', '电话'] : []),
+  ...(haige.value ? ['网点名称', '网点ID', '参加嗨歌嗨舞次数'] : []),
+  ...(!haige.value ? ['常驻地'] : []),
+])
 const ownerRows = computed(() => owners.value.map((row) => [
-  display(row.orgName),
-  display(row.orgId),
-  ...(haige.value ? [display(joinCount(row))] : []),
+  ...(!haige.value ? [display(row.name), display(row.contactPhoneNumber)] : []),
+  ...(haige.value ? [display(row.orgName), display(row.orgId), display(joinCount(row))] : []),
+  ...(!haige.value ? [display({ 10: '乡镇', 20: '市区' }[row.addressType] || row.addressTypeDesc || row.address)] : []),
 ]))
 
 const receivedWine = computed(() => list(data.value.scanVerifyWineList).map((item) => [
@@ -181,6 +197,24 @@ const salesRows = computed(() => {
       amount(item.amount ?? 0),
     ]),
   ]
+})
+
+const actualSalesGifts = computed(() => {
+  const gifts = new Map()
+  list(sales.data?.presentList).forEach((item, index) => {
+    const skuId = String(item?.skuId ?? '').trim()
+    const key = skuId || index
+    const quantity = Number(item?.qty ?? 0)
+    if (!Number.isFinite(quantity)) return
+
+    const previous = gifts.get(key)
+    const applied = skuId && appliedGifts.value.find(gift => gift.skuId === skuId)
+    gifts.set(key, {
+      product: previous?.product || item?.skuName || item?.spuName || item?.name || applied?.product,
+      quantity: (previous?.quantity ?? 0) + quantity,
+    })
+  })
+  return [...gifts.values()].filter(gift => gift.quantity > 0)
 })
 
 const activityMedia = computed(() => photos.data?.data ?? photos.data ?? {})
@@ -256,6 +290,11 @@ function loadSales() {
   return loadBlock(sales, queryChannelActivitySales, activityId.value)
 }
 
+function loadParticipants() {
+  participants.data = null
+  return loadBlock(participants, queryHaigeParticipants, activityId.value)
+}
+
 function loadReimbursement() {
   if (!reimbursementId.value) return
   return loadBlock(reimbursement, queryChannelActivityReimbursement, reimbursementId.value)
@@ -263,7 +302,7 @@ function loadReimbursement() {
 
 async function load() {
   const current = ++version
-  for (const block of [detail, photos, reimbursement, sales]) reset(block)
+  for (const block of [detail, photos, reimbursement, sales, participants]) reset(block)
   activeSection.value = 'activity-info'
 
   if (!activityId.value) {
@@ -283,6 +322,7 @@ async function load() {
     photoRequest,
     loadReimbursement(),
     sells.value ? loadSales() : undefined,
+    haige.value ? loadParticipants() : undefined,
   ])
 }
 
@@ -502,7 +542,12 @@ onBeforeUnmount(() => {
               <span>活动参会人 <strong>{{ display(attendeeCount, ' 人') }}</strong></span>
               <span>现场签到人数 <strong>{{ display(signupCount, ' 人') }}</strong></span>
             </div>
-            <div v-if="layout.consumers" class="subsection">
+            <p v-if="participants.loading" class="message" role="status">正在加载参会人信息…</p>
+            <div v-else-if="participants.error" class="message error" role="alert">
+              <span>{{ participants.error }}</span>
+              <button type="button" @click="loadParticipants">重试</button>
+            </div>
+            <div v-if="layout.consumers && !participants.loading && !participants.error" class="subsection">
               <div class="subhead">
                 <h3>参会消费者</h3>
                 <span>合计 {{ showLegacyConsumers ? legacyConsumerCount : consumers.length }} 人</span>
@@ -525,7 +570,7 @@ onBeforeUnmount(() => {
                 </table>
               </div>
             </div>
-            <div v-if="layout.owners" class="subsection">
+            <div v-if="layout.owners && !participants.loading && !participants.error" class="subsection">
               <div class="subhead">
                 <h3>参会店老板</h3>
                 <span>合计 {{ owners.length }} 人</span>
@@ -534,7 +579,7 @@ onBeforeUnmount(() => {
                 <table aria-label="参会店老板">
                   <thead>
                     <tr>
-                      <th v-for="header in ['网点名称', '网点ID', ...(haige ? ['参加嗨歌嗨舞次数'] : [])]" :key="header" scope="col">{{ header }}</th>
+                      <th v-for="header in ownerHeaders" :key="header" scope="col">{{ header }}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -542,7 +587,7 @@ onBeforeUnmount(() => {
                       <td v-for="(value, cellIndex) in row" :key="cellIndex">{{ value ?? '—' }}</td>
                     </tr>
                     <tr v-if="!ownerRows.length">
-                      <td :colspan="haige ? 3 : 2" class="empty">暂无数据</td>
+                      <td :colspan="ownerHeaders.length" class="empty">暂无数据</td>
                     </tr>
                   </tbody>
                 </table>
@@ -596,7 +641,26 @@ onBeforeUnmount(() => {
                   </tbody>
                 </table>
               </div>
-              <p class="gift"><strong>销售赠品</strong>{{ productSummary(appliedGifts) }}</p>
+              <h3 class="gift">实际销售赠品</h3>
+              <div class="table-scroll" tabindex="0" role="region" aria-label="实际销售赠品">
+                <table aria-label="实际销售赠品">
+                  <thead>
+                    <tr>
+                      <th scope="col">商品名称</th>
+                      <th scope="col">实际赠送（瓶）</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(row, index) in actualSalesGifts" :key="index">
+                      <td>{{ display(row.product) }}</td>
+                      <td>{{ row.quantity }}</td>
+                    </tr>
+                    <tr v-if="!actualSalesGifts.length">
+                      <td colspan="2" class="empty">暂无实际销售赠品</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </template>
           </section>
 
@@ -982,13 +1046,8 @@ h4 {
 }
 
 .gift {
-  margin-top: 18px;
-  color: #494652;
-  overflow-wrap: anywhere;
-}
-
-.gift strong {
-  margin-right: 12px;
+  margin: 18px 0 12px;
+  font-size: 28px;
 }
 
 .video-section {
