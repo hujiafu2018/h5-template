@@ -7,7 +7,7 @@ export function isOutboundTastingScene(scene) {
 export const activityTypes = {
   social: {
     label: '联谊会',
-    detail: { consumers: true, owners: true, subtype: true },
+    detail: { subtype: true },
     subtypes: [
       { label: '联谊会', sceneList: [1220] },
       { label: '一对一联谊会', sceneList: [1221] },
@@ -15,7 +15,7 @@ export const activityTypes = {
   },
   tasting: {
     label: '品鉴会',
-    detail: { outlet: true, consumers: true, owners: true, subtype: true },
+    detail: { outlet: true, subtype: true },
     subtypes: [
       { label: '请进来', sceneList: [1200, 1100, 1201] },
       { label: '走出去', sceneList: outboundTastingScenes },
@@ -23,7 +23,7 @@ export const activityTypes = {
   },
   haige: {
     label: '嗨歌嗨舞嗨潭酒',
-    detail: { outlet: true, consumers: true, owners: true, subtype: true, sales: true, haigeExpense: true },
+    detail: { outlet: true, subtype: true, sales: true, haigeExpense: true },
     sceneList: [1223, 1224, 1226, 1227, 1228],
     subtypes: [
       { label: '消费者嗨歌嗨舞嗨潭酒', subScene: 20 },
@@ -32,7 +32,7 @@ export const activityTypes = {
   },
   store: {
     label: '驻店活动',
-    detail: { outlet: true, consumers: true, owners: true, sales: true, storeOptions: true },
+    detail: { outlet: true, sales: true, storeOptions: true },
     sceneList: [1214],
     subtypes: [],
   },

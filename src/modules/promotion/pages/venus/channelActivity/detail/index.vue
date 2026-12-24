@@ -8,6 +8,7 @@ import {
   queryChannelActivitySales,
   queryHaigeParticipants,
 } from './service'
+import { buildParticipantInfo } from '../utils/participants'
 import { activityType, formatTime, getActivityStatuses, isOutboundTastingScene } from '../utils/shared'
 
 const route = useRoute()
@@ -114,70 +115,20 @@ const fields = computed(() => [
     ['是否使用伴手礼', Array.isArray(data.value.souvenirGoodsList)
       ? data.value.souvenirGoodsList.length ? '是' : '否'
       : '—'],
+    ...(participantInfo.value.companions.length
+      ? [['协同人', participantInfo.value.companions.join('、')]]
+      : []),
     ['优惠活动', display(place.value.description)],
   ] : []),
 ])
 
-const people = computed(() => Array.isArray(data.value.activityPersonList) ? data.value.activityPersonList : null)
-const consumers = computed(() => {
-  if (haige.value) return list(participants.data?.consumerList)
-  return list(data.value.activityConsumerPersonInfoList).length
-    ? data.value.activityConsumerPersonInfoList
-    : list(people.value).filter((item) => [50, 140].includes(Number(item.type)))
-})
-const owners = computed(() => haige.value
-  ? list(participants.data?.orgList)
-  : list(people.value).filter((item) => Number(item.type) === 20),
+const participantInfo = computed(() =>
+  buildParticipantInfo(data.value, type.value.key, participants.data),
 )
-const legacyConsumers = computed(() => list(data.value.inStoreActivityPersonList).map((item) => ({
-  category: { 120: '潭酒老客', 130: '意向客户' }[item.scene ?? item.type] ?? item.scene ?? item.type,
-  quantity: item.activityPersonInfoExtendBo?.joinQty ?? item.joinQty ?? item.qty,
-})))
-const legacyConsumerCount = computed(() => legacyConsumers.value.reduce(
-  (sum, row) => sum + Number(row.quantity || 0), 0,
-))
-const attendeeCount = computed(() => {
-  if (haige.value) {
-    return participants.data ? consumers.value.length + owners.value.length : undefined
-  }
-  if (!people.value && !consumers.value.length && !legacyConsumers.value.length) return undefined
-  const others = list(people.value).filter((item) => ![50, 100, 140].includes(Number(item.type))).length
-  return others + (consumers.value.length || legacyConsumerCount.value)
-})
-
-const signupCount = computed(() => {
-  const records = data.value.testingOrderFfmVo?.tastingWineSignInOrderVo?.signInEvidenceVoList
-  if (!Array.isArray(records)) return undefined
-  return new Set(records.map((item) => item.employeeId)).size
-})
-
-const joinCount = (row) => row.activityPersonInfoExtendBo?.joinQty ?? row.joinQty ?? 0
-const showLegacyConsumers = computed(() => store.value && !consumers.value.length && legacyConsumers.value.length > 0)
-const consumerHeaders = computed(() => showLegacyConsumers.value
-  ? ['消费者类型', '人数']
-  : ['参会人姓名', '电话', '常驻地', ...(haige.value ? ['参加嗨歌嗨舞次数'] : [])],
-)
-const consumerRows = computed(() => {
-  if (showLegacyConsumers.value) {
-    return legacyConsumers.value.map((row) => [display(row.category), display(row.quantity)])
-  }
-  return consumers.value.map((row) => [
-    display(row.name),
-    display(row.contactPhoneNumber),
-    display({ 10: '乡镇', 20: '市区' }[row.addressType] || row.addressTypeDesc || row.address),
-    ...(haige.value ? [display(joinCount(row))] : []),
-  ])
-})
-const ownerHeaders = computed(() => [
-  ...(!haige.value ? ['参会人姓名', '电话'] : []),
-  ...(haige.value ? ['网点名称', '网点ID', '参加嗨歌嗨舞次数'] : []),
-  ...(!haige.value ? ['常驻地'] : []),
-])
-const ownerRows = computed(() => owners.value.map((row) => [
-  ...(!haige.value ? [display(row.name), display(row.contactPhoneNumber)] : []),
-  ...(haige.value ? [display(row.orgName), display(row.orgId), display(joinCount(row))] : []),
-  ...(!haige.value ? [display({ 10: '乡镇', 20: '市区' }[row.addressType] || row.addressTypeDesc || row.address)] : []),
-]))
+const invitationGroup = computed(() => ({
+  label: '烟酒店邀请截图',
+  urls: participantInfo.value.invitationPhotos,
+}))
 
 const receivedWine = computed(() => list(data.value.scanVerifyWineList).map((item) => [
   display(item.skuName || item.productName || item.commodityName || item.name),
@@ -380,6 +331,7 @@ const videoGroup = computed(() => ({
 // 按页面顺序合并，用分组和序号定位，避免重复 URL 或异步加载改变当前项。
 const previewItems = computed(() => {
   const groups = [
+    invitationGroup.value,
     ...photoGroups.value,
     ...(sells.value ? [videoGroup.value] : []),
     ...(showReimbursement.value ? reimbursementPhotos.value : []),
@@ -541,61 +493,62 @@ onBeforeUnmount(() => {
 
           <section id="attendees" class="card">
             <h2>参会人信息</h2>
-            <div class="participants-meta">
-              <span>活动参会人 <strong>{{ display(attendeeCount, ' 人') }}</strong></span>
-              <span>现场签到人数 <strong>{{ display(signupCount, ' 人') }}</strong></span>
+            <div
+              v-if="participantInfo.count !== undefined || participantInfo.signInCount !== undefined"
+              class="participants-meta"
+            >
+              <span v-if="participantInfo.count !== undefined">
+                活动参会人 <strong>{{ participantInfo.count }} 人</strong>
+              </span>
+              <span v-if="participantInfo.signInCount !== undefined">
+                现场签到人数 <strong>{{ participantInfo.signInCount }} 人</strong>
+              </span>
             </div>
             <p v-if="participants.loading" class="message" role="status">正在加载参会人信息…</p>
             <div v-else-if="participants.error" class="message error" role="alert">
               <span>{{ participants.error }}</span>
               <button type="button" @click="loadParticipants">重试</button>
             </div>
-            <div v-if="layout.consumers && !participants.loading && !participants.error" class="subsection">
-              <div class="subhead">
-                <h3>参会消费者</h3>
-                <span>合计 {{ showLegacyConsumers ? legacyConsumerCount : consumers.length }} 人</span>
+            <template v-else>
+              <div v-for="table in participantInfo.tables" :key="table.title || 'attendees'" class="subsection">
+                <div v-if="table.title" class="subhead">
+                  <h3>{{ table.title }}</h3>
+                  <span>合计 {{ table.count }} 人</span>
+                </div>
+                <div class="table-scroll" tabindex="0" role="region" :aria-label="table.title || '参会名单'">
+                  <table :aria-label="table.title || '参会名单'">
+                    <thead>
+                      <tr>
+                        <th v-for="header in table.headers" :key="header" scope="col">{{ header }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, index) in table.rows" :key="index">
+                        <td v-for="(value, cellIndex) in row" :key="cellIndex">{{ display(value) }}</td>
+                      </tr>
+                      <tr v-if="!table.rows.length">
+                        <td :colspan="table.headers.length" class="empty">{{ table.emptyText || '暂无数据' }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <div class="table-scroll" tabindex="0" role="region" aria-label="参会消费者">
-                <table aria-label="参会消费者">
-                  <thead>
-                    <tr>
-                      <th v-for="header in consumerHeaders" :key="header" scope="col">{{ header }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="(row, index) in consumerRows" :key="index">
-                      <td v-for="(value, cellIndex) in row" :key="cellIndex">{{ value ?? '—' }}</td>
-                    </tr>
-                    <tr v-if="!consumerRows.length">
-                      <td :colspan="consumerHeaders.length" class="empty">暂无数据</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div v-if="layout.owners && !participants.loading && !participants.error" class="subsection">
-              <div class="subhead">
-                <h3>参会店老板</h3>
-                <span>合计 {{ owners.length }} 人</span>
-              </div>
-              <div class="table-scroll" tabindex="0" role="region" aria-label="参会店老板">
-                <table aria-label="参会店老板">
-                  <thead>
-                    <tr>
-                      <th v-for="header in ownerHeaders" :key="header" scope="col">{{ header }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="(row, index) in ownerRows" :key="index">
-                      <td v-for="(value, cellIndex) in row" :key="cellIndex">{{ value ?? '—' }}</td>
-                    </tr>
-                    <tr v-if="!ownerRows.length">
-                      <td :colspan="ownerHeaders.length" class="empty">暂无数据</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
+              <section v-if="invitationGroup.urls.length" class="subsection">
+                <div class="subhead"><h3>{{ invitationGroup.label }}</h3></div>
+                <div class="thumbs">
+                  <button
+                    v-for="(url, index) in invitationGroup.urls"
+                    :key="index"
+                    type="button"
+                    class="thumbnail"
+                    :aria-label="invitationGroup.label + ' ' + (index + 1) + '，查看大图'"
+                    @click="openPreview(invitationGroup, index)"
+                  >
+                    <img :src="url" :alt="invitationGroup.label + ' ' + (index + 1)" loading="lazy" />
+                  </button>
+                </div>
+              </section>
+            </template>
           </section>
 
           <section id="wine-collection" class="card">
