@@ -8,8 +8,9 @@ import {
   queryChannelActivitySales,
   queryHaigeParticipants,
 } from './service'
+import { buildActivityInfo } from '../utils/activityInfo'
 import { buildParticipantInfo } from '../utils/participants'
-import { activityType, formatTime, getActivityStatuses, isOutboundTastingScene } from '../utils/shared'
+import { activityType, getActivityStatuses, isOutboundTastingScene } from '../utils/shared'
 
 const route = useRoute()
 const detail = reactive({ data: null, loading: false, error: '' })
@@ -31,7 +32,6 @@ const showReimbursement = computed(() =>
 const place = computed(() => data.value.activityTimeSpace || {})
 const extension = computed(() => place.value.activityTimeSpaceExtendBo || {})
 const restaurant = computed(() => extension.value.restaurantInfo || {})
-const appliedActors = computed(() => extension.value.actorFeeInfo || {})
 const actualActors = computed(() => reimbursement.data?.actorFeeInfo || {})
 const reimbursementId = computed(() => data.value.writeoffOrderVo?.id)
 
@@ -65,20 +65,6 @@ const statuses = computed(() => {
 
 const feeStatus = computed(() => statuses.value.find((status) => status.label.includes('餐费')))
 
-function productRows(items) {
-  return list(items).map((item) => ({
-    product: typeof item === 'string' ? item : item.skuName || item.productName || item.commodityName || item.name,
-    quantity: typeof item === 'string' ? undefined : item.qty,
-  }))
-}
-
-function productSummary(items) {
-  return items.map(({ product, quantity, unit }) =>
-    exists(quantity) ? `${display(product)} × ${quantity}${unit || '瓶'}` : display(product),
-  ).join('、') || '—'
-}
-
-const appliedWine = computed(() => productRows(data.value.goodsList))
 const appliedGifts = computed(() => list(data.value.giftGoodsList).map((item) => {
   if (typeof item === 'string') return { product: item }
   return {
@@ -90,38 +76,6 @@ const appliedGifts = computed(() => list(data.value.giftGoodsList).map((item) =>
 }).filter((item) => item.product))
 
 const tablesHeld = computed(() => restaurant.value.verifiedTableNum ?? restaurant.value.actualTableNum)
-const fields = computed(() => [
-  ...(layout.value.outlet ? [['举办网点', display(place.value.organizerName)]] : []),
-  ['活动编号', display(data.value.order?.code)],
-  ['经销商', display(type.value.key === 'social' ? place.value.organizerName : place.value.dealerName)],
-  ['维护人', display(extension.value.maintainerInfo?.name)],
-  ['活动类型', display(type.value.subtype || data.value.activityTypeName || type.value.category)],
-  ['举办时间', display(formatTime(place.value.executeTime))],
-  ['举办地点', display(place.value.address)],
-  ['举办详细地址', display(place.value.landmark)],
-  ...(haige.value ? [
-    ['包间号', display(restaurant.value.roomNo)],
-    ['申请桌数', display(restaurant.value.tableNum, ' 桌')],
-    ['实际举办桌数', display(tablesHeld.value, ' 桌')],
-  ] : []),
-  ['申请餐费金额', money(data.value.feeRequirement?.amount)],
-  ...(haige.value ? [
-    ['兼职演艺人员数量', display(appliedActors.value.actorNum, ' 人')],
-    ['兼职演艺人员费用', money(appliedActors.value.totalActorAmount)],
-  ] : []),
-  ['申请活动用酒', productSummary(appliedWine.value)],
-  ...(sells.value ? [['申请销售赠品', productSummary(appliedGifts.value)]] : []),
-  ...(store.value ? [
-    ['是否使用伴手礼', Array.isArray(data.value.souvenirGoodsList)
-      ? data.value.souvenirGoodsList.length ? '是' : '否'
-      : '—'],
-    ...(participantInfo.value.companions.length
-      ? [['协同人', participantInfo.value.companions.join('、')]]
-      : []),
-    ['优惠活动', display(place.value.description)],
-  ] : []),
-])
-
 const participantInfo = computed(() =>
   buildParticipantInfo(data.value, type.value.key, participants.data),
 )
@@ -130,10 +84,9 @@ const invitationGroup = computed(() => ({
   urls: participantInfo.value.invitationPhotos,
 }))
 
-const receivedWine = computed(() => list(data.value.scanVerifyWineList).map((item) => [
-  display(item.skuName || item.productName || item.commodityName || item.name),
-  display(item.receiveWineQty),
-]))
+const activityInfo = computed(() =>
+  buildActivityInfo(data.value, participantInfo.value.companions, sales.data),
+)
 
 const salesRows = computed(() => {
   const summary = sales.data
@@ -210,7 +163,7 @@ const actorPhotos = computed(() => [
 const sections = computed(() => [
   ['activity-info', '活动信息'],
   ['attendees', '参会人信息'],
-  ['wine-collection', '扫码领酒'],
+  ['wine-collection', activityInfo.value.wineVerification.title],
   ...(sells.value ? [['on-site-sales', '现场销售']] : []),
   ['activity-media', sells.value ? '活动现场照片和视频' : '活动现场照片'],
   ...(showReimbursement.value ? [['reimbursement', '报销信息']] : []),
@@ -484,11 +437,26 @@ onBeforeUnmount(() => {
           <section id="activity-info" class="card">
             <h2>活动信息</h2>
             <dl class="facts">
-              <div v-for="[label, value] in fields" :key="label" class="fact">
+              <div v-for="[label, value] in activityInfo.fields" :key="label" class="fact">
                 <dt>{{ label }}</dt>
                 <dd>{{ value ?? '—' }}</dd>
               </div>
             </dl>
+            <div v-for="table in activityInfo.tables" :key="table.title" class="subsection">
+              <h3>{{ table.title }}</h3>
+              <div class="table-scroll" tabindex="0" role="region" :aria-label="table.title">
+                <table :aria-label="table.title">
+                  <thead>
+                    <tr><th v-for="header in table.headers" :key="header" scope="col">{{ header }}</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(row, index) in table.rows" :key="index">
+                      <td v-for="(value, cell) in row" :key="cell">{{ display(value) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </section>
 
           <section id="attendees" class="card">
@@ -552,20 +520,20 @@ onBeforeUnmount(() => {
           </section>
 
           <section id="wine-collection" class="card">
-            <h2>扫码领酒</h2>
-            <div class="table-scroll" tabindex="0" role="region" aria-label="扫码领酒">
-              <table aria-label="扫码领酒">
+            <h2>{{ activityInfo.wineVerification.title }}</h2>
+            <div class="table-scroll" tabindex="0" role="region" :aria-label="activityInfo.wineVerification.title">
+              <table :aria-label="activityInfo.wineVerification.title">
                 <thead>
                   <tr>
-                    <th v-for="header in ['商品名称', '数量（瓶）']" :key="header" scope="col">{{ header }}</th>
+                    <th v-for="header in activityInfo.wineVerification.headers" :key="header" scope="col">{{ header }}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="(row, index) in receivedWine" :key="index">
-                    <td v-for="(value, cellIndex) in row" :key="cellIndex">{{ value ?? '—' }}</td>
+                  <tr v-for="(row, index) in activityInfo.wineVerification.rows" :key="index">
+                    <td v-for="(value, cell) in row" :key="cell">{{ display(value) }}</td>
                   </tr>
-                  <tr v-if="!receivedWine.length">
-                    <td colspan="2" class="empty">暂无数据</td>
+                  <tr v-if="!activityInfo.wineVerification.rows.length">
+                    <td :colspan="activityInfo.wineVerification.headers.length" class="empty">暂无数据</td>
                   </tr>
                 </tbody>
               </table>
