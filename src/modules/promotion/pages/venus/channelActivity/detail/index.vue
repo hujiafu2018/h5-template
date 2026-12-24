@@ -8,6 +8,7 @@ import {
   queryChannelActivitySales,
   queryHaigeParticipants,
 } from './service'
+import { buildActivityMedia } from '../utils/activityMedia'
 import { buildActivityInfo } from '../utils/activityInfo'
 import { buildParticipantInfo } from '../utils/participants'
 import { activityType, getActivityStatuses, isOutboundTastingScene } from '../utils/shared'
@@ -124,17 +125,12 @@ const actualSalesGifts = computed(() => {
   return [...gifts.values()].filter(gift => gift.quantity > 0)
 })
 
-const activityMedia = computed(() => photos.data?.data ?? photos.data ?? {})
-const photoGroups = computed(() => [
-  { label: store.value ? '网点门头及堆头照片' : '用餐店招照片', urls: mediaUrls(activityMedia.value.restaurantPhotos) },
-  { label: '活动现场执行照片', urls: mediaUrls(activityMedia.value.executePhotos) },
-  { label: store.value ? '带菜购买记录照片' : '餐费购买记录照片', urls: mediaUrls(activityMedia.value.mealsMenuPhotos) },
-  ...(store.value && ![2, 3].includes(Number(data.value.order?.tenantId ?? data.value.tenantId)) &&
-    Array.isArray(activityMedia.value.giveSouvenirPhotoUrls)
-    ? [{ label: '赠送伴手礼照片', urls: mediaUrls(activityMedia.value.giveSouvenirPhotoUrls) }]
-    : []),
-])
-const videos = computed(() => mediaUrls(activityMedia.value.activityVideos))
+const activityMedia = computed(() => buildActivityMedia(
+  type.value.key,
+  data.value.order?.tenantId ?? data.value.tenantId,
+  photos.data?.data ?? photos.data,
+))
+const videoGroup = computed(() => activityMedia.value.video)
 const reimbursementFields = computed(() => [
   ...(haige.value ? [
     ['申请举办桌数', display(restaurant.value.tableNum, ' 桌')],
@@ -165,7 +161,7 @@ const sections = computed(() => [
   ['attendees', '参会人信息'],
   ['wine-collection', activityInfo.value.wineVerification.title],
   ...(sells.value ? [['on-site-sales', '现场销售']] : []),
-  ['activity-media', sells.value ? '活动现场照片和视频' : '活动现场照片'],
+  ['activity-media', activityMedia.value.title],
   ...(showReimbursement.value ? [['reimbursement', '报销信息']] : []),
 ])
 
@@ -275,18 +271,12 @@ function jump(id) {
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
-const videoGroup = computed(() => ({
-  label: haige.value ? '现场数桌视频' : '活动视频',
-  urls: videos.value,
-  video: true,
-}))
-
 // 按页面顺序合并，用分组和序号定位，避免重复 URL 或异步加载改变当前项。
 const previewItems = computed(() => {
   const groups = [
     invitationGroup.value,
-    ...photoGroups.value,
-    ...(sells.value ? [videoGroup.value] : []),
+    ...activityMedia.value.groups,
+    ...(videoGroup.value ? [videoGroup.value] : []),
     ...(showReimbursement.value ? reimbursementPhotos.value : []),
     ...(haige.value ? actorPhotos.value : []),
   ]
@@ -589,15 +579,16 @@ onBeforeUnmount(() => {
           </section>
 
           <section id="activity-media" class="card">
-            <h2>{{ sells ? '活动现场照片和视频' : '活动现场照片' }}</h2>
+            <h2>{{ activityMedia.title }}</h2>
             <p v-if="photos.loading" class="message" role="status">正在加载现场素材…</p>
             <div v-else-if="photos.error" class="message error" role="alert">
               <span>{{ photos.error }}</span>
               <button type="button" @click="loadPhotos">重试</button>
             </div>
+            <p v-else-if="!activityMedia.groups.length && !videoGroup" class="empty">暂无现场素材</p>
             <template v-else>
-              <div class="gallery">
-                <section v-for="group in photoGroups" :key="group.label" class="gallery-group">
+              <div v-if="activityMedia.groups.length" class="gallery">
+                <section v-for="group in activityMedia.groups" :key="group.label" class="gallery-group">
                   <header>
                     <h3>{{ group.label }}</h3>
                     <span v-if="group.urls.length">{{ group.urls.length }} 张</span>
@@ -617,14 +608,14 @@ onBeforeUnmount(() => {
                   <p v-else class="empty">暂无照片</p>
                 </section>
               </div>
-              <section v-if="sells" class="subsection video-section">
+              <section v-if="videoGroup" class="subsection video-section">
                 <div class="subhead">
                   <h3>{{ videoGroup.label }}</h3>
-                  <span v-if="videos.length">{{ videos.length }} 个</span>
+                  <span v-if="videoGroup.urls.length">{{ videoGroup.urls.length }} 个</span>
                 </div>
-                <div v-if="videos.length" class="videos">
+                <div v-if="videoGroup.urls.length" class="videos">
                   <button
-                    v-for="(url, index) in videos"
+                    v-for="(url, index) in videoGroup.urls"
                     :key="index"
                     class="video-thumbnail"
                     type="button"
@@ -985,6 +976,8 @@ h4 {
 
 .video-thumbnail {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   place-items: center;
   padding: 0;
   background: transparent;
@@ -1008,8 +1001,12 @@ h4 {
   grid-area: 1 / 1;
   pointer-events: none;
   display: block;
-  width: 100%;
-  max-height: 640px;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 64vh;
+  aspect-ratio: auto 9 / 16;
+  object-fit: contain;
   border-radius: 12px;
   background: #29252d;
 }
@@ -1341,4 +1338,5 @@ td.empty {
   width: 100%;
   height: auto;
 }
+
 </style>
