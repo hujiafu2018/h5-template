@@ -8,7 +8,7 @@ import {
   queryChannelActivitySales,
   queryHaigeParticipants,
 } from './service'
-import { activityType, activityTypes, formatTime, getActivityStatuses } from '../utils/shared'
+import { activityType, activityTypes, formatTime, getActivityStatuses, isOutboundTastingScene } from '../utils/shared'
 
 const route = useRoute()
 const detail = reactive({ data: null, loading: false, error: '' })
@@ -24,6 +24,9 @@ const layout = computed(() => activityTypes[type.value.category]?.detail || {})
 const haige = computed(() => Boolean(layout.value.haigeExpense))
 const store = computed(() => Boolean(layout.value.storeOptions))
 const sells = computed(() => Boolean(layout.value.sales))
+const showReimbursement = computed(() =>
+  !isOutboundTastingScene(data.value.order?.scene),
+)
 const place = computed(() => data.value.activityTimeSpace || {})
 const extension = computed(() => place.value.activityTimeSpaceExtendBo || {})
 const restaurant = computed(() => extension.value.restaurantInfo || {})
@@ -259,7 +262,7 @@ const sections = computed(() => [
   ['wine-collection', '扫码领酒'],
   ...(sells.value ? [['on-site-sales', '现场销售']] : []),
   ['activity-media', sells.value ? '活动现场照片和视频' : '活动现场照片'],
-  ['reimbursement', '报销信息'],
+  ...(showReimbursement.value ? [['reimbursement', '报销信息']] : []),
 ])
 
 let version = 0
@@ -296,7 +299,7 @@ function loadParticipants() {
 }
 
 function loadReimbursement() {
-  if (!reimbursementId.value) return
+  if (!reimbursementId.value || !showReimbursement.value) return
   return loadBlock(reimbursement, queryChannelActivityReimbursement, reimbursementId.value)
 }
 
@@ -379,7 +382,7 @@ const previewItems = computed(() => {
   const groups = [
     ...photoGroups.value,
     ...(sells.value ? [videoGroup.value] : []),
-    ...reimbursementPhotos.value,
+    ...(showReimbursement.value ? reimbursementPhotos.value : []),
     ...(haige.value ? actorPhotos.value : []),
   ]
   return groups.flatMap(({ label, urls, video }) =>
@@ -716,7 +719,7 @@ onBeforeUnmount(() => {
             </template>
           </section>
 
-          <section id="reimbursement" class="card reimbursement">
+          <section v-if="showReimbursement" id="reimbursement" class="card reimbursement">
             <header class="reimb-heading">
               <h2>报销信息</h2>
               <span v-if="feeStatus" class="status" :style="{ '--status-color': feeStatus.color || '#f26b27' }">{{ feeStatus.label }}</span>

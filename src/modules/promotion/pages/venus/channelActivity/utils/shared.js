@@ -1,3 +1,9 @@
+const outboundTastingScenes = [1210, 1110, 1211]
+
+export function isOutboundTastingScene(scene) {
+  return outboundTastingScenes.includes(Number(scene))
+}
+
 export const activityTypes = {
   联谊会: {
     detail: { consumers: true, owners: true, subtype: true },
@@ -10,7 +16,7 @@ export const activityTypes = {
     detail: { outlet: true, consumers: true, owners: true, subtype: true },
     subtypes: [
       { label: '请进来', sceneList: [1200, 1100, 1201] },
-      { label: '走出去', sceneList: [1210, 1110, 1211] },
+      { label: '走出去', sceneList: outboundTastingScenes },
     ],
   },
   嗨歌嗨舞嗨潭酒: {
@@ -99,11 +105,15 @@ export const activityStatusOptions = [
 const activityStateLabels = {
   ...Object.fromEntries(activityStatusOptions.map(({ value, label }) => [value, label])),
   10: "待申请",
+  11: "待提交申请",
+  30: "已撤回",
   102: "待经销商确认",
   103: "经销商已同意",
   104: "经销商已拒绝",
   106: "业务区已同意",
   107: "业务区已拒绝",
+  212: "活动照片审核中",
+  213: "活动照片审核失败",
   300: "待报销",
   301: "餐费报销审核中",
   302: "餐费报销审核中",
@@ -118,6 +128,7 @@ const replenishmentStatusLabels = { 10: "待经销商补酒", 20: "经销商部�
 
 const activityStatusColors = {
   10: '#F26B27',
+  11: '#F26B27',
   20: '#5988FF',
   30: '#5988FF',
   101: '#6722AB',
@@ -156,7 +167,7 @@ function statusItem(labels, colors, state) {
 export function getActivityStatuses(row) {
   const state = Number(row.state)
   const activityStatus = statusItem(activityStateLabels, activityStatusColors, state)
-  const feeStatus = ![1110, 1210, 1211].includes(Number(row.scene))
+  const feeStatus = !isOutboundTastingScene(row.scene)
     ? statusItem(feeStatusLabels, activityStatusColors, row.feeEvidenceVerifyState)
     : null
   const replenishment = statusItem(replenishmentStatusLabels, replenishmentStatusColors, row.goodsEvidenceReplenishmentState)
