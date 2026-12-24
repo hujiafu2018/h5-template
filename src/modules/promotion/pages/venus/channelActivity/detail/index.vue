@@ -8,7 +8,7 @@ import {
   queryChannelActivitySales,
   queryHaigeParticipants,
 } from './service'
-import { activityType, activityTypes, formatTime, getActivityStatuses, isOutboundTastingScene } from '../utils/shared'
+import { activityType, formatTime, getActivityStatuses, isOutboundTastingScene } from '../utils/shared'
 
 const route = useRoute()
 const detail = reactive({ data: null, loading: false, error: '' })
@@ -20,7 +20,7 @@ const participants = reactive({ data: null, loading: false, error: '' })
 const activityId = computed(() => typeof route.query.id === 'string' ? route.query.id.trim() : '')
 const data = computed(() => detail.data || {})
 const type = computed(() => activityType(data.value))
-const layout = computed(() => activityTypes[type.value.category]?.detail || {})
+const layout = computed(() => type.value.detail)
 const haige = computed(() => Boolean(layout.value.haigeExpense))
 const store = computed(() => Boolean(layout.value.storeOptions))
 const sells = computed(() => Boolean(layout.value.sales))
@@ -92,7 +92,7 @@ const tablesHeld = computed(() => restaurant.value.verifiedTableNum ?? restauran
 const fields = computed(() => [
   ...(layout.value.outlet ? [['举办网点', display(place.value.organizerName)]] : []),
   ['活动编号', display(data.value.order?.code)],
-  ['经销商', display(type.value.category === '联谊会' ? place.value.organizerName : place.value.dealerName)],
+  ['经销商', display(type.value.key === 'social' ? place.value.organizerName : place.value.dealerName)],
   ['维护人', display(extension.value.maintainerInfo?.name)],
   ['活动类型', display(type.value.subtype || data.value.activityTypeName || type.value.category)],
   ['举办时间', display(formatTime(place.value.executeTime))],
@@ -499,7 +499,7 @@ onBeforeUnmount(() => {
       <article class="sheet">
         <header class="page-heading">
           <p class="breadcrumb">活动管理 / {{ type.category }} / 详情</p>
-          <h1>{{ type.category.endsWith('活动') ? type.category : type.category + '活动' }}详情</h1>
+          <h1>{{ !type.key || store ? type.category : type.category + '活动' }}详情</h1>
           <div v-if="detail.data" class="event">
             <strong>{{ activityName }}</strong>
             <span

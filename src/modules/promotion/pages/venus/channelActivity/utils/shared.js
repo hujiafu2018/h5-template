@@ -5,21 +5,24 @@ export function isOutboundTastingScene(scene) {
 }
 
 export const activityTypes = {
-  联谊会: {
+  social: {
+    label: '联谊会',
     detail: { consumers: true, owners: true, subtype: true },
     subtypes: [
       { label: '联谊会', sceneList: [1220] },
       { label: '一对一联谊会', sceneList: [1221] },
     ],
   },
-  品鉴会: {
+  tasting: {
+    label: '品鉴会',
     detail: { outlet: true, consumers: true, owners: true, subtype: true },
     subtypes: [
       { label: '请进来', sceneList: [1200, 1100, 1201] },
       { label: '走出去', sceneList: outboundTastingScenes },
     ],
   },
-  嗨歌嗨舞嗨潭酒: {
+  haige: {
+    label: '嗨歌嗨舞嗨潭酒',
     detail: { outlet: true, consumers: true, owners: true, subtype: true, sales: true, haigeExpense: true },
     sceneList: [1223, 1224, 1226, 1227, 1228],
     subtypes: [
@@ -27,18 +30,21 @@ export const activityTypes = {
       { label: '烟酒店嗨歌嗨舞嗨潭酒', subScene: 10 },
     ],
   },
-  驻店活动: {
+  store: {
+    label: '驻店活动',
     detail: { outlet: true, consumers: true, owners: true, sales: true, storeOptions: true },
     sceneList: [1214],
     subtypes: [],
   },
 }
 
-export function getActivitySceneParams(category, subtype) {
-  const type = activityTypes[category]
+export function getActivitySceneParams(typeKey, subtypeCode) {
+  const type = activityTypes[typeKey]
   if (!type) return { sceneList: [] }
 
-  const selected = type.subtypes.find(item => item.label === subtype)
+  const selected = type.subtypes.find(item =>
+    item.sceneList ? item.sceneList.includes(subtypeCode) : item.subScene === subtypeCode,
+  )
   const sceneList = selected?.sceneList ?? type.sceneList ?? type.subtypes.flatMap(item => item.sceneList)
   return {
     sceneList,
@@ -49,17 +55,19 @@ export function getActivitySceneParams(category, subtype) {
 export function activityType(data) {
   const scene = Number(data.order?.scene)
   const subScene = Number(data.order?.subScene ?? data.subScene)
-  const match = Object.entries(activityTypes).find(([category]) =>
-    getActivitySceneParams(category).sceneList.includes(scene),
+  const match = Object.entries(activityTypes).find(([key]) =>
+    getActivitySceneParams(key).sceneList.includes(scene),
   )
-  if (!match) return { category: '渠道活动', subtype: undefined }
+  if (!match) return { category: '渠道活动', detail: {} }
 
-  const [category, type] = match
+  const [key, type] = match
   const subtype = type.subtypes.find(item =>
     item.sceneList?.includes(scene) || item.subScene === subScene,
   )
   return {
-    category,
+    key,
+    category: type.label,
+    detail: type.detail,
     subtype: subtype?.label ?? (type.subtypes.some(item => item.subScene != null)
       ? data.order?.subSceneName ?? data.subSceneName
       : undefined),
