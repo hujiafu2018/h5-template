@@ -1,19 +1,19 @@
-import { products } from './sausage/guide-content'
+import { products } from './pages/sausage/guide-content'
 
 const guidePath = '/trade/sausage'
 const guideTitle = '酒糟猪腊肉香肠食用方法'
-const loadDetail = () => import('./sausage/GuideDetail.vue')
+const loadDetail = () => import('./pages/sausage/GuideDetail.vue')
 
 export const tradeRoutes = [
   {
     path: guidePath,
-    component: () => import('./sausage/GuideLayout.vue'),
+    component: () => import('./pages/sausage/GuideLayout.vue'),
     meta: { module: 'trade' },
     children: [
       {
         path: '',
         name: 'TradeSausageGuide',
-        component: () => import('./sausage/GuideHome.vue'),
+        component: () => import('./pages/sausage/GuideHome.vue'),
         meta: { title: guideTitle },
       },
       {

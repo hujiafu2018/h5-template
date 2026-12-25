@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 155">
+  <defs>
+    <linearGradient id="mist" x2="0" y2="1">
+      <stop stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="fade"><rect width="400" height="155" fill="url(#mist)"/></mask>
+  </defs>
+  <circle cx="318" cy="54" r="33" fill="#fff" opacity=".52"/>
+  <circle cx="318" cy="54" r="24" fill="#fff"/>
+  <g mask="url(#fade)">
+    <path fill="#98c6ff" d="M110 155 236 98 247 99 275 79 284 81 311 61 340 82 400 51V155Z"/>
+    <path fill="#599ff8" d="M156 155 253 113 281 107 320 83 331 84 370 54 381 58 400 45V155Z"/>
+    <path fill="#226de1" d="M0 155Q99 145 174 127T287 120Q337 117 400 80V155Z"/>
+    <path fill="#1657cd" d="M140 155Q252 148 310 121T400 113V155Z"/>
+  </g>
+  <path fill="none" stroke="#6697d4" stroke-width="1.5" stroke-linecap="round" d="M246 52q5-1 9 3 2-6 8-7m-31 17q4-1 6 2 2-4 5-5"/>
+</svg>
