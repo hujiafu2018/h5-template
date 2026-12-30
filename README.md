@@ -1,4 +1,4 @@
-# 潭酒
+# H5框架模板
 
 Vue 3 + Vite + Vue Router H5 工程，采用 Ant Design Vue 4.x 全量引入及 Yarn 管理依赖。
 
