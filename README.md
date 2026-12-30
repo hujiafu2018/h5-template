@@ -1,45 +1,56 @@
 # 潭酒
 
-Vue3 + Vite H5 项目，用于承接公司内不同业务模块的移动端页面。
+Vue 3 + Vite + Vue Router H5 工程，采用 Ant Design Vue 4.x 全量引入及 Yarn 管理依赖。
 
 ## 目录约定
 
 ```text
 src/
-  modules/
+  config/          # 环境配置
+  modules/         # 业务模块及路由汇总
+    iam/           # 现有登录与岗位切换
     index.js
-    hrm/
-      pages/
-        RosterEdit.vue
-      routes.js
+  router/          # Hash 路由及鉴权
+  styles/          # 基础全局样式
+  utils/           # 请求及 Venus 鉴权工具
+  views/           # 首页、404 等基础页面
+  App.vue
+  main.js
 ```
 
-后续新增业务时，按模块放在 `src/modules/<module-name>` 下，并在 `src/modules/index.js` 里汇总模块路由。
+后续新增业务按模块放在 `src/modules/<module-name>` 下，并在 `src/modules/index.js` 汇总路由。
 
 ## H5 适配约定
 
-- 以 750px 作为标准设计稿宽度，源码里的字体、间距、宽高直接按设计稿写 `px`。
-- 构建时通过 `postcss-px-to-viewport-8-plugin` 自动把 `px` 转成 `vw`，不同手机宽度按 750 基准等比缩放。
-- 样式写在业务组件里，推荐使用 `<style scoped lang="scss">`；`src/styles/global.css` 只放 reset 和基础全局样式。
-- 新模块不要按具体机型写样式分支，也不要手写 `vw`；直接写设计稿上的 `px`。
+- 保留 750px 设计稿规范，业务样式直接使用设计稿上的 `px`，由 PostCSS 转换为 `vw`。
+- 排除 `node_modules` 下第三方组件库样式的转换，Ant Design Vue 组件通过 `a-config-provider` 统一配置。
+- `.no-vw` 选择器可显式保留 `px`。业务页面优先使用 `<style scoped lang="scss">`，全局样式保持精简。
 
-## 命令
+## 开发命令
+
+使用 Yarn Classic（1.22.22），从工程根目录执行：
 
 ```bash
-npm install
-npm run dev
-npm run build
+yarn install
+yarn dev
+yarn build:test
+yarn build
+yarn preview
 ```
+
+安装成功后保留生成的 `yarn.lock`，后续 CI 使用 `yarn install --frozen-lockfile`。不要与 npm 锁文件混用。
 
 ## 当前页面
 
-- `/pluto/#/hrm/roster/edit`：花名册信息编辑页
-- `/pluto/#/hrm/offer`：Offer 页面
+- `/pluto/#/`：基础首页
+- `/pluto/#/iam/venus/authByPhone`：手机验证码登录
+- `/pluto/#/iam/venus/switchPosition`：岗位切换（需目标租户参数）
+- 未匹配的路径进入 404 页面
+
+暂沿用原有 IAM 页面、Venus 凭证存储键、请求和租户切换逻辑；开发环境及测试构建访问测试网关，生产构建访问生产网关。
 
 ## 访问与部署
 
-- 项目基础路径为 `/pluto/`，本地开发访问 `http://localhost:5173/pluto/`。
-- 生产环境访问 `https://xxxx.com/pluto/`，Hash 路由位于 `#` 后。
-- 执行 `npm run build` 后，将 `dist` 内的文件部署到站点根目录的 `pluto` 子目录；Dockerfile 已使用 `/usr/share/nginx/html/pluto`。
-- Web 服务器需将 `/pluto` 重定向到 `/pluto/`（Nginx 默认静态目录服务会自动处理），并提供该目录下的静态文件。
-- API 请求继续使用 `/api` 前缀，由服务端配置对应代理。
+- 基础路径仍为 `/pluto/`，开发入口 `http://localhost:5173/pluto/`。
+- 构建产物位于根目录 `dist/`，Docker 部署目录为 `/usr/share/nginx/html/pluto`。
+- Web 服务器需将 `/pluto` 重定向到 `/pluto/`，Hash 路由位于 `#` 后。

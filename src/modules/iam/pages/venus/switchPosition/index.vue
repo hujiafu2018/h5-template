@@ -140,7 +140,7 @@ h1 { margin: 0; font-size: 1.25rem; }
 .position-option span { display: grid; gap: .35rem; overflow-wrap: anywhere; }
 .position-option small { font-size: .8rem; color: #687386; }
 .actions { display: flex; gap: .75rem; margin-top: 1.5rem; }
-.actions button { flex: 1; min-height: 2.75rem; border-radius: .625rem; color: #475569; background: #f1f5f9; }
+.actions button { flex: 1; min-height: 2.75rem; border: 0; border-radius: .625rem; color: #475569; background: #f1f5f9; cursor: pointer; touch-action: manipulation; }
 .actions .primary { color: white; background: #2563eb; }
 .actions button:disabled { opacity: .5; cursor: default; }
 </style>

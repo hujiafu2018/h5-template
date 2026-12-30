@@ -343,6 +343,12 @@ form > label {
   background: #f5f7fa;
 }
 
+button {
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
 button:disabled {
   opacity: .6;
   cursor: default;
